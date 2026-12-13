@@ -1,4 +1,4 @@
-name: Build Frp-GDQ
+name: Build Itb-GDQ
 
 on:
   workflow_dispatch:
@@ -16,7 +16,7 @@ on:
           - cmcc_rax3000me-nand
           - cmcc_xr30-emmc
           - cmcc_xr30-nand
-          - cmcc_xr30-itb
+          - cmcc_xr30
           - cudy_tr3000-mod
           - h3c_magic-nx30-pro
           - jcg_q30-pro
@@ -61,7 +61,7 @@ jobs:
         run: |
           INPUT_DEVICE="${{ github.event.inputs.device }}"
           if [ -z "$INPUT_DEVICE" ] || [ "$INPUT_DEVICE" = "all" ]; then
-            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30-nand","cmcc_xr30-itb","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"device\":[\"$INPUT_DEVICE\"]}" >> "$GITHUB_OUTPUT"
           fi
@@ -190,20 +190,20 @@ jobs:
           RUN_SUFFIX="${DATE}-${GITHUB_RUN_NUMBER}"
           OUT="/workdir/artifacts"
           mkdir -p "$OUT"
-          find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \) -exec ls -lh {} \;
+          find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' -o -name '*sysupgrade*.img.gz' \) -exec ls -lh {} \;
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/Frp-GDQ-${STAMP}-${DEVICE}.${f##*.}"
-          done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
+            EXT="${f##*.}"; [ "$EXT" = "gz" ] && EXT="img.gz"; cp -a "$f" "$OUT/Itb-GDQ-${STAMP}-${DEVICE}.${EXT}"
+          done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' -o -name '*sysupgrade*.img.gz' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Frp-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: Itb-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -220,7 +220,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: Frp-GDQ-*-${{ github.run_number }}
+          pattern: Itb-GDQ-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -245,13 +245,13 @@ jobs:
           STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Frp-GDQ Lede+6.12.93-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: Itb-GDQ Lede+6.12.93-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
