@@ -219,6 +219,7 @@ content = path.read_text()
 replacement = """define Device/cmcc_rax3000me-nand
   DEVICE_VENDOR := CMCC
   DEVICE_MODEL := RAX3000Me (NAND version)
+  SUPPORTED_DEVICES := cmcc,rax3000me
   DEVICE_DTS := mt7981b-cmcc-rax3000me
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
