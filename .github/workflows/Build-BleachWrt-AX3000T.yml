@@ -24,8 +24,6 @@ on:
           - netcore_n60
           - netcore_n60-pro
           - nokia_ea0326gmp
-          - nokia_xg-040g-md-ubi
-          - nokia_xg-040g-mf-ubi
           - qihoo_360t7
           - ruijie_ew-6000gx-pro
           - ruijie_rg-x30e
