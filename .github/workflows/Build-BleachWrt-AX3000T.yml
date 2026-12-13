@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   LEDE_COMMIT: ${{ inputs.lede_commit }}
@@ -212,6 +212,8 @@ jobs:
 
   release:
     name: Create GitHub Release
+    permissions:
+      contents: write
     needs: [prepare, build]
     if: always() && needs.build.result != 'cancelled'
     runs-on: ubuntu-22.04
