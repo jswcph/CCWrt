@@ -6,12 +6,13 @@ PRESET_MARK="/etc/config/.frp-gdq-preset-done-98-turboacc"
 [ -f "$PRESET_MARK" ] && exit 0
 # TurboACC 出厂预置：硬件流量卸载 + 全锥形 NAT + BBR，
 # 客户不用进页面勾选（LuCI 保存应用不触发服务重启，勾了也不生效）。
-if [ -f /etc/config/turboacc ]; then
+# 注意：文件名必须排在 turboacc 包自带 uci-defaults 之后（zzz-），
+# 否则 /etc/config/turboacc 还不存在，预置会被跳过/覆盖。
+uci -q set turboacc.config='turboacc'
 	uci -q set turboacc.config.fastpath='flow_offloading'
 	uci -q set turboacc.config.fastpath_fo_hw='1'
 	uci -q set turboacc.config.fullcone='1'
 	uci -q set turboacc.config.tcpcca='bbr'
 	uci -q commit turboacc
-fi
 touch "$PRESET_MARK"
 exit 0
