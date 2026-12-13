@@ -1247,10 +1247,8 @@ done
 echo ">>> 同名包碰撞扫描完成"
 
 #=================================================
-# [7/8] 编译 Mihomo Meta ARM64（H3C NX30 Pro 跳过，与 main 一致）
+# [7/8] 编译 Mihomo Meta ARM64（全机型一致，含 NX30 Pro）
 #=================================================
-
-if [ "${DEVICE:-}" != "h3c_magic-nx30-pro" ]; then
 
 echo "==== [7/8] 准备 Mihomo Meta 核心 ===="
 
@@ -1292,10 +1290,6 @@ chmod 0755 "${SRC_DIR}/files/etc/openclash/core/clash_meta"
 echo ">>> Mihomo ARM64 核心编译并安装成功"
 
 cd "${SRC_DIR}"
-
-else
-  echo "==== [7/8] H3C NX30 Pro：跳过 Mihomo Meta 核心编译和安装 ===="
-fi
 
 #=================================================
 # [8/8] 关键包来源校验（缺了就报错，不静默丢包）

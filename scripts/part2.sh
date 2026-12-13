@@ -84,7 +84,7 @@ echo ">>> .config 已生成"
 
 
 #=================================================
-# [2/5] 复制自定义 files（主题/背景/Argon 默认/LAN/WiFi/插件默认关）
+# [2/5] 复制自定义 files（主题/背景/Argon 默认/LAN/WiFi/预置）
 #=================================================
 
 echo "==== [2/5] 复制自定义 files ===="
@@ -102,22 +102,16 @@ else
   exit 1
 fi
 
-# Mihomo 核心写回（与 main 一致）：part1 把编好的 clash_meta 放在源码
-# 根目录，这里在 files 覆盖之后再放回去；H3C 机型不编 OpenClash，
-# 直接删掉 files 里的 openclash 目录。
-if [ "${DEVICE:-}" != "h3c_magic-nx30-pro" ]; then
-  if [ -f "${SRC_DIR}/clash_meta" ]; then
-    mkdir -p "${SRC_DIR}/files/etc/openclash/core"
-    cp "${SRC_DIR}/clash_meta" "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-    chmod 0755 "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-    echo ">>> Mihomo 核心已写回 files"
-  else
-    echo "ERROR: 找不到 ${SRC_DIR}/clash_meta，part1 的 Mihomo 编译可能失败"
-    exit 1
-  fi
+# Mihomo 核心写回：part1 把编好的 clash_meta 放在源码根目录，
+# 这里在 files 覆盖之后再放回去（全机型一致，含 NX30 Pro）。
+if [ -f "${SRC_DIR}/clash_meta" ]; then
+  mkdir -p "${SRC_DIR}/files/etc/openclash/core"
+  cp "${SRC_DIR}/clash_meta" "${SRC_DIR}/files/etc/openclash/core/clash_meta"
+  chmod 0755 "${SRC_DIR}/files/etc/openclash/core/clash_meta"
+  echo ">>> Mihomo 核心已写回 files"
 else
-  rm -rf "${SRC_DIR}/files/etc/openclash"
-  echo ">>> H3C 机型：已移除 files/etc/openclash"
+  echo "ERROR: 找不到 ${SRC_DIR}/clash_meta，part1 的 Mihomo 编译可能失败"
+  exit 1
 fi
 
 #=================================================
