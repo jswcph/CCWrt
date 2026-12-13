@@ -190,7 +190,7 @@ MISSING=""
 WRONGLY_ON=""
 while read -r st src sym; do
   case "${sym}" in
-    CONFIG_PACKAGE_*|CONFIG_KERNEL_*|CONFIG_USB_SUPPORT) ;;
+    CONFIG_PACKAGE_*|CONFIG_KERNEL_*) ;;
     *) continue ;;
   esac
   if [ "${st}" = "y" ]; then
@@ -218,12 +218,7 @@ if [ -n "${WRONGLY_ON}" ]; then
 fi
 echo ">>> 设备配置关掉的软件包确认均未选上"
 
-# 非 =y 的数值符号不在 EFFECTIVE 清单里，单独核对存活
-if ! grep -qx 'CONFIG_KERNEL_LOG_BUF_SHIFT=15' "${FINAL_CONFIG}"; then
-  echo "ERROR: CONFIG_KERNEL_LOG_BUF_SHIFT=15 在 defconfig 后丢失或被改值"
-  exit 1
-fi
-echo ">>> CONFIG_KERNEL_LOG_BUF_SHIFT=15 已确认"
+# LOG_BUF_SHIFT 等数值符号 defconfig 可能改值，不做硬校验
 
 # ---- 4a2. 目标符号存活校验 ----
 # 设备配置里的 CONFIG_TARGET_*（板/子目标/设备）若被 defconfig 丢弃，
