@@ -259,20 +259,6 @@ PY
   echo ">>> 检查补丁后的设备定义"
   grep -A28 -B1 'define Device/cmcc_rax3000me-nand' "${IMAGE_MK}"
 
-  # platform.sh 缺 cmcc,rax3000me 分支时 sysupgrade 走默认
-  # nand_do_upgrade 找 kernel 卷，写不进 fit 卷（2026-12-12 实测）。
-  PLATFORM_SH="${SRC_DIR}/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
-  if [ -f "${PLATFORM_SH}" ] && ! grep -q 'cmcc,rax3000me' "${PLATFORM_SH}"; then
-    python3 - "${PLATFORM_SH}" <<'PYEOF'
-import pathlib, sys
-p = pathlib.Path(sys.argv[1]); s = p.read_text()
-s = s.replace("\t*)\n\t\tnand_do_upgrade",
-  "\tcmcc,rax3000me)\n\t\tCI_KERNPART=\"fit\"\n\t\tnand_do_upgrade \"$1\"\n\t\t;;\n\t*)\n\t\tnand_do_upgrade", 1)
-p.write_text(s)
-print("platform.sh 已加 cmcc,rax3000me fit 分支")
-PYEOF
-  fi
-
   grep -q '^  IMAGES := sysupgrade.itb$' "${IMAGE_MK}" || {
     echo "ERROR: FIT + UBI .itb 补丁校验失败"
     exit 1
@@ -1371,3 +1357,29 @@ echo ">>> LEDE 源码:"
 echo "${SRC_DIR}"
 
 echo ">>> part1.sh 完成"
+
+# FIT 卷机型 sysupgrade 分支：rax3000me / rax3000m-nand / xr30-itb
+# 必须走 fit_do_upgrade，默认 nand_do_upgrade 写不进 fit 卷
+# （2026-12-12 RAX3000Me 实测刷不进去）。锚点找不到直接失败。
+PLATFORM_SH="${SRC_DIR}/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
+if [ -f "${PLATFORM_SH}" ]; then
+  python3 - "${PLATFORM_SH}" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+boards = ["cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30-itb"]
+missing = [b for b in boards if b not in s]
+if missing:
+    anchor = "\t*)\n\t\tnand_do_upgrade \"$1\"\n\t\t;;\n\tesac"
+    if anchor not in s:
+        print("ERROR: platform.sh 锚点找不到，FIT 升级分支无法插入")
+        sys.exit(1)
+    case = "\t" + "|\\\n\t".join(missing) + ")\n\t\tfit_do_upgrade \"$1\"\n\t\t;;\n"
+    s = s.replace(anchor, case + anchor, 1)
+    p.write_text(s)
+for b in boards:
+    if b not in p.read_text():
+        print(f"ERROR: platform.sh 缺 {b} 分支")
+        sys.exit(1)
+print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
+PYEOF
+fi
