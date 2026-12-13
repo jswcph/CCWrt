@@ -259,22 +259,14 @@ if ! grep -qx 'CONFIG_PACKAGE_kmod-zram=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> ZRAM 已确认"
 
-# SmartDNS 组件：用户明确不要，PassWall 最新版 feed 默认却是开的
-if grep -qx 'CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS=y' "${FINAL_CONFIG}"; then
-  echo "ERROR: PassWall 的 SmartDNS 组件被选上了（要求关闭）"
-  exit 1
-fi
-echo ">>> PassWall SmartDNS 组件确认关闭"
-
 # PassWall 启用时，sing-box 内核必须真的在（PassWall 的唯一内核）。
-# Xray 已按用户 2026-12-08 决定全部不带，xray-core 与 INCLUDE_Xray
-# 改到下方黑名单里反向校验，防被依赖偷偷带回。
+# 其余内核组件在下方黑名单里反向校验，防被 feed 默认/依赖偷偷带回。
 if grep -qx 'CONFIG_PACKAGE_luci-app-passwall=y' "${FINAL_CONFIG}"; then
   if ! grep -qx 'CONFIG_PACKAGE_sing-box=y' "${FINAL_CONFIG}"; then
     echo "ERROR: PassWall 已启用，但 sing-box 没有被选上"
     exit 1
   fi
-  echo ">>> PassWall + sing-box 已确认（Xray 不带）"
+  echo ">>> PassWall + sing-box 已确认（唯一内核）"
 fi
 
 # dnsmasq-full：OpenClash / PassWall 的 DNS 基础。
@@ -288,7 +280,7 @@ echo ">>> dnsmasq-full 已确认"
 
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
 # 2026-12-08 用户点名启用 luci-app-wol 与独立 SmartDNS，已移出黑名单；
-# PassWall 的 INCLUDE_SmartDNS 组件仍在 4b 单独校验关闭，与独立包无关。
+# PassWall 除 SingBox 外的 INCLUDE 组件全在黑名单里，与独立包无关。
 UNWANTED="
 CONFIG_PACKAGE_luci-app-ssr-plus
 CONFIG_PACKAGE_luci-app-vlmcsd
@@ -297,8 +289,39 @@ CONFIG_PACKAGE_luci-app-nlbwmon
 CONFIG_PACKAGE_vsftpd
 CONFIG_PACKAGE_luci-app-accesscontrol
 CONFIG_PACKAGE_luci-theme-design
-CONFIG_PACKAGE_xray-core
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Client
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Server
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Server
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Trojan_Plus
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_tuic_client
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Geodata
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy
+CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray
+CONFIG_PACKAGE_xray-core
+CONFIG_PACKAGE_trojan-plus
+CONFIG_PACKAGE_haproxy
+CONFIG_PACKAGE_shadowsocks-libev-ss-local
+CONFIG_PACKAGE_shadowsocks-libev-ss-redir
+CONFIG_PACKAGE_shadowsocks-libev-ss-server
+CONFIG_PACKAGE_shadowsocks-rust-sslocal
+CONFIG_PACKAGE_shadowsocks-rust-ssserver
+CONFIG_PACKAGE_shadowsocksr-libev-ssr-local
+CONFIG_PACKAGE_shadowsocksr-libev-ssr-redir
+CONFIG_PACKAGE_shadowsocksr-libev-ssr-server
+CONFIG_PACKAGE_simple-obfs
+CONFIG_PACKAGE_v2ray-plugin
+CONFIG_PACKAGE_trojan
 "
 FOUND_UNWANTED=""
 for sym in ${UNWANTED}; do

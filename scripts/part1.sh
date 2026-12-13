@@ -14,8 +14,8 @@ REPO_URL="${REPO_URL:-https://github.com/coolsnowwolf/lede}"
 REPO_BRANCH="${REPO_BRANCH:-master}"
 LEDE_COMMIT="${LEDE_COMMIT:-19ee132838ed55d1fbf32fdc59437b2df7def708}"
 # Go 工具链更新：树内 golang 从 coolsnowwolf/packages 的这个提交取
-#（已核对：该提交的 lang/golang 是 Go 1.27.4；最新版 Xray 的 go.mod
-# 要求 Go 1.27+，2026-06 时代的 packages feed 只有 1.26.4，编不过）。
+#（已核对：该提交的 lang/golang 是 Go 1.27.4；最新版 sing-box 的
+# go.mod 要求新 Go，2026-06 时代的 packages feed 只有 1.26.4，编不过）。
 GOLANG_OVERRIDE_COMMIT="${GOLANG_OVERRIDE_COMMIT:-57fb205855a52899b79b51cfb02ea7d5d8dc94b7}"
 GOLANG_OVERRIDE_REPO="${GOLANG_OVERRIDE_REPO:-https://github.com/coolsnowwolf/packages}"
 # AirConnect 注入源：kenzok8/small-package 的这个提交
@@ -999,8 +999,8 @@ path = pathlib.Path(sys.argv[1])
 lines = path.read_text().splitlines()
 
 # 自定义 Feed（全部拉最新，不钉版；构建日志会打印实际 HEAD）：
-#   passwall          —— 最新版 PassWall（含 Xray 组件要求，见 Go 覆盖一节）
-#   passwall_packages —— 最新版 sing-box / xray-core 等
+#   passwall          —— 最新版 PassWall（只用 sing-box 内核）
+#   passwall_packages —— 最新版 sing-box 等
 #   openclash         —— vernesong 官方源（luci feed 里自带的是旧版
 #                        0.46.137，本线用官方最新版，见后面的去重处理）
 # 不加的 Feed 及原因：
@@ -1125,7 +1125,7 @@ done
 
 # ---------- Go 工具链覆盖 ----------
 # packages feed 是浮动的：写这段时它已经自带 Go 1.27.4，但浮动意味着
-# 哪天回退或漂移都会让 Xray 编译结果不可控，所以这里把 lang/golang
+# 哪天回退或漂移都会让 sing-box 编译结果不可控，所以这里把 lang/golang
 # 明确覆盖为 GOLANG_OVERRIDE_COMMIT 的版本（已核对为 Go 1.27.4），
 # 并在覆盖后断言大版本 >= 1.27，不满足直接报错。
 echo "==== 覆盖树内 Go 工具链到 1.27+ ===="
@@ -1147,7 +1147,7 @@ GO_MK="${SRC_DIR}/feeds/packages/lang/golang/golang/Makefile"
 GO_MM="$(grep -E '^GO_VERSION_MAJOR_MINOR:=' "${GO_MK}" | cut -d= -f2)"
 echo ">>> 覆盖后 golang 版本: $(grep -E '^GO_VERSION_(MAJOR_MINOR|PATCH):=' "${GO_MK}" | tr '\n' ' ')"
 if [ "${GO_MM}" != "1.27" ]; then
-  echo "ERROR: 覆盖后的 Go 大版本是 ${GO_MM}，不是要求的 1.27（Xray 需要 Go 1.27+）"
+  echo "ERROR: 覆盖后的 Go 大版本是 ${GO_MM}，不是要求的 1.27（sing-box 需要新 Go）"
   exit 1
 fi
 echo ">>> Go 工具链覆盖完成（1.27.x）"
@@ -1221,7 +1221,7 @@ echo ">>> OpenClash 已确认来自 vernesong 官方 feed"
 #（packages/luci/routing/telephony）排在自定义 feeds 前面，
 # install -a 时同名包先到先得，自定义 feed 的版本会被静默跳过。
 # 本线明确要从自定义 feed 取的包（尤其 passwall_packages 的
-# sing-box / xray-core，版本直接决定 Go 工具链要求），若发现已被
+# sing-box，版本直接决定 Go 工具链要求），若发现已被
 # LEDE 的 feed 占位，一律强制改从自定义 feed 安装；装不上就报错，
 # 不带病继续。只处理「确实已被别的 feed 装上」的包，其余不动。
 echo "==== 同名包碰撞扫描（自定义 feed 优先）===="
@@ -1318,17 +1318,14 @@ fi
 grep -E '^PKG_VERSION' "${SRC_DIR}/package/feeds/passwall/luci-app-passwall/Makefile" | head -1
 echo ">>> luci-app-passwall 已就位（passwall feed 最新版）"
 
-# sing-box / xray-core：版本直接决定 Go 工具链要求（xray-core 需要
-# Go 1.27+），必须来自 passwall_packages feed，不能被 packages feed
-# 的同名包顶替（碰撞扫描已处理，这里再验一次来源）。
-for pw_pkg in sing-box xray-core; do
-  if [ ! -e "${SRC_DIR}/package/feeds/passwall_packages/${pw_pkg}" ]; then
-    echo "错误：${pw_pkg} 不是从 passwall_packages feed 安装的（同名包碰撞未处理干净）"
-    exit 1
-  fi
-  grep -E '^PKG_VERSION' "${SRC_DIR}/package/feeds/passwall_packages/${pw_pkg}/Makefile" | head -1
-done
-echo ">>> sing-box / xray-core 已确认来自 passwall_packages feed"
+# sing-box：PassWall 唯一内核，必须来自 passwall_packages feed，
+# 不能被 packages feed 的同名包顶替（碰撞扫描已处理，这里再验来源）。
+if [ ! -e "${SRC_DIR}/package/feeds/passwall_packages/sing-box" ]; then
+  echo "错误：sing-box 不是从 passwall_packages feed 安装的（同名包碰撞未处理干净）"
+  exit 1
+fi
+grep -E '^PKG_VERSION' "${SRC_DIR}/package/feeds/passwall_packages/sing-box/Makefile" | head -1
+echo ">>> sing-box 已确认来自 passwall_packages feed"
 
 # AirConnect 注入结果
 for ac_pkg in airconnect luci-app-airconnect; do
