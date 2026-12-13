@@ -15,10 +15,41 @@ if not m:
     sys.exit(f"ERROR: filogic.mk 无 Device/{device} 定义，无法转 itb")
 body = m.group(1)
 
-# IMAGE_SIZE 上限表（KiB）：X30E/Pro 原 114688k > ubi 111.5MiB，压到 108MiB 留坏块余量
-CAP = {"ruijie_rg-x30e": 110592, "ruijie_rg-x30e-pro": 110592}
+# ubi 大小表（KiB，按 Ai-Uboot 合并布局核对 layouts-all.txt + patches DTS）；
+# IMAGE_SIZE = ubi - 2MiB 坏块余量（X30E/Pro 用户定 110MiB，余量 1.5MiB）。
+# 表外机型且定义无 IMAGE_SIZE 时拒绝出 itb（见下方 exit）。
+UBI = {
+    "abt_asr3000": 113152,              # 110.5MiB
+    "cmcc_rax3000m-nand": 116736,        # 114MiB
+    "cmcc_rax3000me-nand": 116736,       # 114MiB
+    "cmcc_xr30": 116736,                 # 114MiB
+    "cmcc_xr30-nand": 116736,            # 114MiB（手动选项）
+    "cudy_tr3000-mod": 114688,           # 112MiB
+    "h3c_magic-nx30-pro": 114688,        # itb-112m
+    "jcg_q30-pro": 113152,               # 110.5MiB
+    "netcore_n60": 117248,               # 114.5MiB
+    "netcore_n60-pro": 117248,           # 114.5MiB
+    "nokia_ea0326gmp": 112640,           # 110MiB
+    "qihoo_360t7": 110592,               # 108MiB
+    "ruijie_ew-6000gx-pro": 109568,      # 107MiB
+    "ruijie_rg-x30e": 114176,            # 111.5MiB 合并布局
+    "ruijie_rg-x30e-pro": 114176,        # 111.5MiB 合并布局
+    "ruijie_rg-x60-107m": 109568,        # 107MiB
+    "ruijie_rg-x60-pro": 109568,         # ubi-107m 布局
+    "xiaomi_mi-router-ax3000t": 114688,  # itb-112m
+    "xiaomi_mi-router-wr30u": 114688,    # 112MiB
+    "xiaomi_redmi-router-ax6000": 112640,# 110MiB
+}
+CAP = {d: u - 2048 for d, u in UBI.items()}
+CAP["ruijie_rg-x30e"] = CAP["ruijie_rg-x30e-pro"] = 112640  # 110MiB，用户定版
 # 已是 FIT 的三台不重复转换
 if "sysupgrade.itb" in body:
+    # 已 itb 也核 IMAGE_SIZE：超 ubi-2MiB 压回（如 116736k=ubi 全量无余量）
+    if device in CAP:
+        nb, n = re.subn(r"IMAGE_SIZE\s*:=\s*\d+k", f"IMAGE_SIZE := {CAP[device]}k", body)
+        if n and nb != body:
+            s = s[:m.start(1)] + nb + s[m.end(1):]; mk.write_text(s)
+            print(f"{device} IMAGE_SIZE 压到 {CAP[device]}k")
     print(f"{device} 已是 itb 定义，跳过转换")
 else:
     lines = []
@@ -29,7 +60,10 @@ else:
             ln = f"  IMAGE_SIZE := {CAP[device]}k"
         lines.append(ln)
     if not any("IMAGE_SIZE" in ln for ln in lines):
-        sys.exit(f"ERROR: {device} 无 IMAGE_SIZE，拒绝无上限出 itb（先人工核分区）")
+        if device not in CAP:
+            sys.exit(f"ERROR: {device} 无 IMAGE_SIZE 且不在 ubi 表，拒绝无上限出 itb（先人工核分区）")
+        lines.append(f"  IMAGE_SIZE := {CAP[device]}k")
+        print(f"{device} 定义无 IMAGE_SIZE，按 ubi 表补 {CAP[device]}k")
     if not any("SUPPORTED_DEVICES" in ln for ln in lines):
         lines.append("  SUPPORTED_DEVICES := $(DEVICE_NAME)")  # 占位，下方按 DTS compatible 修正
     lines += [
