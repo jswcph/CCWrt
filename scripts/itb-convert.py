@@ -43,7 +43,8 @@ UBI = {
 CAP = {d: u - 2048 for d, u in UBI.items()}
 CAP["ruijie_rg-x30e"] = CAP["ruijie_rg-x30e-pro"] = 112640  # 110MiB，用户定版
 # 已是 FIT 的三台不重复转换
-if "sysupgrade.itb" in body:
+ALREADY_ITB = "sysupgrade.itb" in body
+if ALREADY_ITB:
     # 已 itb 也核 IMAGE_SIZE：超 ubi-2MiB 压回（如 116736k=ubi 全量无余量）
     if device in CAP:
         nb, n = re.subn(r"IMAGE_SIZE\s*:=\s*\d+k", f"IMAGE_SIZE := {CAP[device]}k", body)
@@ -82,7 +83,11 @@ else:
     print(f"{device} 已转 sysupgrade.itb 配方")
 
 # DTS：去 nmbm、ubi 分区确保 linux,ubi；board_name 取 compatible 首项
-dts_name = re.search(r"DEVICE_DTS\s*:=\s*(\S+)", mk.read_text().split(f"define Device/{device}")[1]).group(1)
+# DEVICE_DTS 只从本机型定义块取：子串 split 会先命中 cmcc_xr30-nand 等同前缀定义
+_dm = re.search(r"DEVICE_DTS\s*:=\s*(\S+)", body)
+if not _dm:
+    sys.exit(f"ERROR: Device/{device} 无 DEVICE_DTS")
+dts_name = _dm.group(1)
 dts = dtsdir / f"{dts_name}.dts"
 if not dts.is_file():
     sys.exit(f"ERROR: 找不到 DTS {dts}")
@@ -96,13 +101,19 @@ for f in files:
     t = t.replace('"mediatek,nmbm", ', "").replace(', "mediatek,nmbm"', "")
     t = re.sub(r'compatible\s*=\s*"mediatek,nmbm";\n', "", t)
     if f == dts:
-        cm = re.search(r'compatible\s*=\s*"([^"]+)"', t)
+        # 锚定行首：注释里也有 compatible = "linux,ubi" 字样，不能命中
+        cm = re.search(r'^\s*compatible\s*=\s*"([^"]+)"', t, re.M)
         if cm: board = cm.group(1)
     if t != orig:
         f.write_text(t); print(f"DTS 去 nmbm: {f.name}")
 # ubi 分区注入 linux,ubi + fit 卷；chosen 注入 rootdisk（对齐 rax3000me 实测写法）
 joined = "".join(f.read_text() for f in files)
-if 'volname = "fit"' not in joined:
+if ALREADY_ITB:
+    # 已 itb 机型 DTS 自带 fit 卷/rootdisk，只核对不注入
+    if 'volname = "fit"' not in joined or "rootdisk =" not in joined:
+        sys.exit(f"ERROR: {device} 已是 itb 定义但 DTS 缺 fit 卷/rootdisk，拒绝静默出厂")
+    print(f"{device} DTS 已含 fit 卷/rootdisk，跳过注入")
+elif 'volname = "fit"' not in joined:
     done = False
     for f in files:
         t = f.read_text()
@@ -113,7 +124,7 @@ if 'volname = "fit"' not in joined:
             print(f"ubi fit 卷注入: {f.name}"); break
     if not done:
         sys.exit("ERROR: DTS 找不到 label=ubi 分区，无法注入 fit 卷")
-if "rootdisk =" not in dts.read_text():
+if not ALREADY_ITB and "rootdisk =" not in dts.read_text():
     t = dts.read_text()
     t = re.sub(r'(compatible\s*=\s*"[^"]+"[^;]*;)',
                r'\1\n\tchosen { bootargs-override = "root=/dev/fit0 rootwait"; rootdisk = <&ubi_rootdisk>; };',
