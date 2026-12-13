@@ -19,7 +19,7 @@ config conf 'common'
 	option server_port '8055'
 	option token ''
 	option login_fail_exit '0'
-	option tls_enable '0'
+	option tls_enable '1'
 
 config conf 'web'
 	option name 'owt-000000'
