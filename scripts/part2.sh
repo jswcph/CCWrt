@@ -190,7 +190,7 @@ MISSING=""
 WRONGLY_ON=""
 while read -r st src sym; do
   case "${sym}" in
-    CONFIG_PACKAGE_*|CONFIG_KERNEL_*|CONFIG_USB_SUPPORT|CONFIG_CCACHE|CONFIG_IMAGEOPT|CONFIG_VERSIONOPT) ;;
+    CONFIG_PACKAGE_*|CONFIG_KERNEL_*|CONFIG_USB_SUPPORT) ;;
     *) continue ;;
   esac
   if [ "${st}" = "y" ]; then
