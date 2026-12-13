@@ -1364,7 +1364,7 @@ if missing:
     if anchor not in s:
         print("ERROR: platform.sh 锚点找不到，FIT 升级分支无法插入")
         sys.exit(1)
-    case = "\t" + "|\\\n\t".join(missing) + ")\n\t\tfit_do_upgrade \"$1\"\n\t\t;;\n"
+    case = "\t" + "|\\\n\t".join(missing) + ")\n\t\tfit_do_upgrade \"$1\"\n\t\t[ \"$SAVE_CONFIG\" = \"0\" ] && ubirmvol /dev/ubi0 -N rootfs_data 2>/dev/null\n\t\t;;\n"
     s = s.replace(anchor, case + anchor, 1)
     p.write_text(s)
 for b in boards:
