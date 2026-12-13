@@ -211,6 +211,43 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+  release:
+    name: Create GitHub Release
+    needs: [prepare, build]
+    if: always() && needs.build.result != 'cancelled'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Frp-GDQ-*-${{ github.run_number }}
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify artifact count
+        id: meta
+        shell: bash
+        env:
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
+        run: |
+          set -eux
+          EXPECTED="$(python3 -c 'import json,os; print(len(json.loads(os.environ["MATRIX"])["device"]))')"
+          COUNT="$(find artifacts -type f | wc -l)"
+          ls -lh artifacts
+          echo "expected=$EXPECTED count=$COUNT"
+          if [ "$COUNT" = "0" ]; then
+            echo "::error::没有任何固件产物，不发布 Release"
+            exit 1
+          fi
+          if [ "$COUNT" != "$EXPECTED" ]; then
+            echo "::warning::固件数量不完整：期望 $EXPECTED 个，实际 $COUNT 个，缺失机型本次不发布，其余正常发布"
+          fi
+          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
+          DATE="20${STAMP}"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "tag=firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -242,8 +279,8 @@ jobs:
             - TTYD
             - Argon
 
-            附件：固件文件 + .config 种子
-          files: /workdir/artifacts/*
+            附件：固件文件
+          files: artifacts/*
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
