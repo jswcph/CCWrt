@@ -1,4 +1,9 @@
 #!/bin/sh
+# 预置只执行一次：标记在 /etc/config，sysupgrade 保留配置时
+# 标记随配置保留，升级后不再覆盖用户改过的设置。
+# 每脚本独立标记，避免首开机先跑的脚本写标记后跳过后面的预置。
+PRESET_MARK="/etc/config/.frp-gdq-preset-done-100-be12-wireless"
+[ -f "$PRESET_MARK" ] && exit 0
 # Tenda BE12 Pro (MT7987A / MT7992E) 专用首次启动无线配置
 # 仅在本机型执行，不影响其他设备。
 BOARD="$(cat /tmp/sysinfo/board_name 2>/dev/null)"
@@ -62,5 +67,6 @@ uci set wireless.default_radio1.key='password'
 uci set wireless.default_radio1.disabled='0'
 
 uci commit wireless
+touch "$PRESET_MARK"
 logger -t be12-pro-wireless "BE12 Pro 双频无线配置已写入"
 exit 0
