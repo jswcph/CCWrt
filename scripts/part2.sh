@@ -233,7 +233,7 @@ if [ ! -s "${TARGET_SYMS}" ]; then
   echo "ERROR: 设备配置里没有任何 CONFIG_TARGET_*=y 符号，校验无法进行"
   exit 1
 fi
-DEVICE_SYMS="$(grep -E '^CONFIG_TARGET_.*_DEVICE_.+=y$' "${TARGET_SYMS}" || true)"
+DEVICE_SYMS="$(grep -E '^CONFIG_TARGET_.*_DEVICE_.+$' "${TARGET_SYMS}" || true)"
 DEVICE_COUNT="$(printf '%s\n' "${DEVICE_SYMS}" | grep -c . || true)"
 if [ "${DEVICE_COUNT}" != "1" ]; then
   echo "ERROR: 设备配置里 DEVICE 符号数量为 ${DEVICE_COUNT}，应恰好为 1"
