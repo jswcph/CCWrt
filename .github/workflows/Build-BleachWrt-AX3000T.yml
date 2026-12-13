@@ -18,7 +18,6 @@ on:
           - cmcc_xr30-nand
           - cmcc_xr30-itb
           - cudy_tr3000-mod
-          - fiberhome_hg5382a
           - h3c_magic-nx30-pro
           - jcg_q30-pro
           - netcore_n60
