@@ -8,7 +8,7 @@
 # 插件选择与设备支持来自 Mt7981-Lede main；插件版本一律拉最新，不钉版。
 # 与复刻线（bleach-2410）的差异见 PREP-REPORT.md。
 #=================================================
-set -e
+set -eo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/coolsnowwolf/lede}"
 REPO_BRANCH="${REPO_BRANCH:-master}"

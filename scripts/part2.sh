@@ -9,7 +9,7 @@
 #（复刻线和 main 都吃过符号被静默丢弃的亏：39 个下划线符号、
 # dnsmasq-full 被设备配置关掉，都是没校验才漏过去的）。
 #=================================================
-set -e
+set -eo pipefail
 
 BASE_DIR="${BASE_DIR:-$GITHUB_WORKSPACE}"
 SRC_DIR="${SRC_DIR:-${BASE_DIR}/openwrt}"
@@ -181,18 +181,23 @@ awk '
   END { for (s in state) print state[s], from[s], s }
 ' "${BASE_CONFIG}" ${USB_FRAGMENT} "${DEVICE_CONFIG}" > "${EFFECTIVE}"
 
+if [ ! -s "${EFFECTIVE}" ]; then
+  echo "ERROR: 配置符号清单为空，校验无法进行（base/usb/设备配置拼接异常）"
+  exit 1
+fi
+
 MISSING=""
 WRONGLY_ON=""
 while read -r st src sym; do
   case "${sym}" in
-    CONFIG_PACKAGE_*) ;;
+    CONFIG_PACKAGE_*|CONFIG_KERNEL_*|CONFIG_USB_SUPPORT|CONFIG_CCACHE|CONFIG_IMAGEOPT|CONFIG_VERSIONOPT) ;;
     *) continue ;;
   esac
   if [ "${st}" = "y" ]; then
     if ! grep -qx "${sym}=y" "${FINAL_CONFIG}"; then
       MISSING="${MISSING} ${sym}"
     fi
-  elif [ "${st}" = "unset" ] && [ "${src}" = "device" ]; then
+  elif [ "${st}" = "unset" ] && { [ "${src}" = "device" ] || case "${sym}" in CONFIG_PACKAGE_*) false;; *) true;; esac; }; then
     if grep -qx "${sym}=y" "${FINAL_CONFIG}"; then
       WRONGLY_ON="${WRONGLY_ON} ${sym}"
     fi
@@ -213,6 +218,13 @@ if [ -n "${WRONGLY_ON}" ]; then
 fi
 echo ">>> 设备配置关掉的软件包确认均未选上"
 
+# 非 =y 的数值符号不在 EFFECTIVE 清单里，单独核对存活
+if ! grep -qx 'CONFIG_KERNEL_LOG_BUF_SHIFT=15' "${FINAL_CONFIG}"; then
+  echo "ERROR: CONFIG_KERNEL_LOG_BUF_SHIFT=15 在 defconfig 后丢失或被改值"
+  exit 1
+fi
+echo ">>> CONFIG_KERNEL_LOG_BUF_SHIFT=15 已确认"
+
 # ---- 4a2. 目标符号存活校验 ----
 # 设备配置里的 CONFIG_TARGET_*（板/子目标/设备）若被 defconfig 丢弃，
 # 说明老树里根本没有这台设备（part1 注入没生效、或上游压根不存在，
@@ -221,7 +233,22 @@ echo ">>> 设备配置关掉的软件包确认均未选上"
 # CONFIG_TARGET_* 符号，最终 .config 里必须仍是 =y，缺一个就报错。
 TARGET_SYMS="$(mktemp)"
 trap 'rm -f "${EFFECTIVE}" "${TARGET_SYMS}"' EXIT
-grep -oE '^CONFIG_TARGET_[A-Za-z0-9_-]+=y' "${DEVICE_CONFIG}" | sed 's/=y$//' | sort -u > "${TARGET_SYMS}"
+grep -oE '^CONFIG_TARGET_[A-Za-z0-9_-]+=y' "${DEVICE_CONFIG}" | sed 's/=y$//' | sort -u > "${TARGET_SYMS}" || true
+if [ ! -s "${TARGET_SYMS}" ]; then
+  echo "ERROR: 设备配置里没有任何 CONFIG_TARGET_*=y 符号，校验无法进行"
+  exit 1
+fi
+DEVICE_SYMS="$(grep -E '^CONFIG_TARGET_.*_DEVICE_.+=y$' "${TARGET_SYMS}" || true)"
+DEVICE_COUNT="$(printf '%s\n' "${DEVICE_SYMS}" | grep -c . || true)"
+if [ "${DEVICE_COUNT}" != "1" ]; then
+  echo "ERROR: 设备配置里 DEVICE 符号数量为 ${DEVICE_COUNT}，应恰好为 1"
+  exit 1
+fi
+DEVICE_SYM_NAME="${DEVICE_SYMS##*_DEVICE_}"
+if [ "${DEVICE_SYM_NAME}" != "${DEVICE}" ]; then
+  echo "ERROR: 设备配置的 DEVICE 符号 ${DEVICE_SYM_NAME} 与 DEVICE=${DEVICE} 不一致（配置拷错机型？）"
+  exit 1
+fi
 TARGET_MISSING=""
 while read -r sym; do
   [ -n "${sym}" ] || continue
