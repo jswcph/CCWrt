@@ -6,6 +6,7 @@
 # 底子（已实测，MemTotal 239100 kB / 256MB 可用约 107M）：
 #   LEDE 19ee13283（2026-06-28 快照）+ luci feed openwrt-24.10 + 内核 6.12.93
 # 插件选择与设备支持来自 Mt7981-Lede main；插件版本一律拉最新，不钉版。
+# 
 #=================================================
 set -eo pipefail
 
@@ -356,7 +357,7 @@ fi
 
 
 #=================================================
-# CMCC XR30 ITB：新增 FIT + UBI .itb 机型（与 cmcc_xr30-nand 的
+# CMCC XR30：新增 FIT + UBI .itb 机型（与 cmcc_xr30-nand 的
 # bin 链路并存）。配合 Ai-Uboot 盲刷 U-Boot 的 itb-114m 布局
 # （裸 NAND、ubi 114M、fit 卷）测试 bin/itb 双格式盲刷；
 # DTS 写法同 RAX3000M NAND 版（无 nmbm、linux,ubi + fit 卷、
@@ -364,8 +365,8 @@ fi
 # 老树无此机型定义，追加定义 + 注入 DTS；02_network 补 board 名。
 # 仅在选择该设备时修改拉取的 LEDE 源码，不影响其他机型。
 #=================================================
-if [ "${DEVICE:-}" = "cmcc_xr30-itb" ]; then
-  echo "==== 应用 CMCC XR30 ITB FIT + UBI 镜像补丁 ===="
+if [ "${DEVICE:-}" = "cmcc_xr30" ]; then
+  echo "==== 应用 CMCC XR30 FIT + UBI 镜像补丁 ===="
   IMAGE_MK="${SRC_DIR}/target/linux/mediatek/image/filogic.mk"
   NETWORK_02="${SRC_DIR}/target/linux/mediatek/filogic/base-files/etc/board.d/02_network"
 
@@ -374,8 +375,8 @@ if [ "${DEVICE:-}" = "cmcc_xr30-itb" ]; then
     exit 1
   fi
 
-  install -D -m 0644 "${PATCHES_DIR}/mt7981b-cmcc-xr30-itb.dts" \
-    "${SRC_DIR}/target/linux/mediatek/dts/mt7981b-cmcc-xr30-itb.dts"
+  install -D -m 0644 "${PATCHES_DIR}/mt7981b-cmcc-xr30.dts" \
+    "${SRC_DIR}/target/linux/mediatek/dts/mt7981b-cmcc-xr30.dts"
 
   python3 - "${IMAGE_MK}" "${NETWORK_02}" <<'PY'
 import pathlib
@@ -384,10 +385,11 @@ import sys
 path = pathlib.Path(sys.argv[1])
 content = path.read_text()
 
-replacement = """define Device/cmcc_xr30-itb
+replacement = """define Device/cmcc_xr30
   DEVICE_VENDOR := CMCC
-  DEVICE_MODEL := XR30 (ITB version)
-  DEVICE_DTS := mt7981b-cmcc-xr30-itb
+  DEVICE_MODEL := XR30
+  SUPPORTED_DEVICES := cmcc,xr30
+  DEVICE_DTS := mt7981b-cmcc-xr30
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
   DEVICE_DTS_LOADADDR := 0x43f00000
@@ -408,43 +410,48 @@ replacement = """define Device/cmcc_xr30-itb
 \tfit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \\
 \tpad-rootfs | append-metadata
 endef
-TARGET_DEVICES += cmcc_xr30-itb"""
+TARGET_DEVICES += cmcc_xr30"""
 
-if "define Device/cmcc_xr30-itb" in content:
-    print("cmcc_xr30-itb 定义已存在，跳过追加")
+if "define Device/cmcc_xr30\n" in content:
+    # 上游若已有同名定义，必须是 FIT 配方，否则静默出 bin
+    blk = content.split("define Device/cmcc_xr30\n",1)[1].split("endef",1)[0]
+    if "sysupgrade.itb" not in blk:
+        print("ERROR: 上游已有 cmcc_xr30 定义但非 FIT 配方，拒绝静默出 bin")
+        sys.exit(1)
+    print("cmcc_xr30 定义已存在且为 FIT，跳过追加")
 else:
     if not content.endswith("\n"):
         content += "\n"
     content += "\n" + replacement + "\n"
     path.write_text(content)
-    print("已追加 cmcc_xr30-itb 镜像定义（FIT + UBI sysupgrade.itb）")
+    print("已追加 cmcc_xr30 镜像定义（FIT + UBI sysupgrade.itb）")
 
-# 02_network：cmcc,xr30-itb 与 cmcc,xr30-nand 同组 LAN/WAN 口
+# 02_network：cmcc,xr30 与 cmcc,xr30-nand 同组 LAN/WAN 口
 net = pathlib.Path(sys.argv[2])
 ncontent = net.read_text()
-if "cmcc,xr30-itb" in ncontent:
-    print("02_network 已含 cmcc,xr30-itb，跳过")
+if "cmcc,xr30|" in ncontent or "cmcc,xr30)" in ncontent:
+    print("02_network 已含 cmcc,xr30，跳过")
 elif "\tcmcc,xr30-nand|\\\n" in ncontent:
     ncontent = ncontent.replace(
         "\tcmcc,xr30-nand|\\\n",
-        "\tcmcc,xr30-nand|\\\n\tcmcc,xr30-itb|\\\n",
+        "\tcmcc,xr30-nand|\\\n\tcmcc,xr30|\\\n",
         1,
     )
     net.write_text(ncontent)
-    print("02_network 已加入 cmcc,xr30-itb")
+    print("02_network 已加入 cmcc,xr30")
 else:
     print("ERROR: 02_network 里找不到 cmcc,xr30-nand 锚点")
     sys.exit(1)
 PY
 
   echo ">>> 检查补丁后的设备定义"
-  grep -A24 -B1 'define Device/cmcc_xr30-itb' "${IMAGE_MK}"
+  grep -A25 -B1 'define Device/cmcc_xr30$' "${IMAGE_MK}"
 
-  grep -q 'cmcc,xr30-itb' "${NETWORK_02}" || {
+  grep -Eq 'cmcc,xr30[|)]' "${NETWORK_02}" || {
     echo "ERROR: 02_network 校验失败"
     exit 1
   }
-  echo ">>> CMCC XR30 ITB FIT + UBI 补丁应用成功"
+  echo ">>> CMCC XR30 FIT + UBI 补丁应用成功"
 fi
 
 #=================================================
@@ -974,6 +981,20 @@ case "${DEVICE:-}" in
 esac
 
 #=================================================
+# Itb-GDQ：全部 NAND 机型转 FIT(.itb)
+# eMMC（GPT，无 itb 概念）与 BE12（双头镜像/MT7987）不走这里。
+# 转换失败直接 exit 1，禁止静默出 bin（见 scripts/itb-convert.py）。
+#=================================================
+case "${DEVICE:-}" in
+  cmcc_rax3000m-emmc|cmcc_xr30-emmc|tenda_be12-pro)
+    echo ">>> ${DEVICE} 非 NAND itb 机型，保留原镜像格式" ;;
+  "")
+    echo "ERROR: DEVICE 未指定"; exit 1 ;;
+  *)
+    python3 "${BASE_DIR:-$PWD}/scripts/itb-convert.py" "${SRC_DIR}" "${DEVICE}" || exit 1 ;;
+esac
+
+#=================================================
 # [5/8] 写入并规范化自定义 Feeds
 #=================================================
 
@@ -1349,7 +1370,7 @@ echo "${SRC_DIR}"
 
 echo ">>> part1.sh 完成"
 
-# FIT 卷机型 sysupgrade 分支：rax3000me / rax3000m-nand / xr30-itb
+# FIT 卷机型 sysupgrade 分支：rax3000me / rax3000m-nand / xr30
 # 必须走 fit_do_upgrade，默认 nand_do_upgrade 写不进 fit 卷
 # （2026-12-12 RAX3000Me 实测刷不进去）。锚点找不到直接失败。
 PLATFORM_SH="${SRC_DIR}/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
@@ -1357,7 +1378,15 @@ if [ -f "${PLATFORM_SH}" ]; then
   python3 - "${PLATFORM_SH}" <<'PYEOF'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
-boards = ["cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30-itb"]
+boards = ["abt,asr3000","cmcc,rax3000me","cmcc,rax3000m-nand","cmcc,xr30","cudy,tr3000","h3c,magic-nx30-pro","jcg,q30-pro","netcore,n60","netcore,n60-pro","nokia,ea0326gmp","qihoo,360t7","ruijie,ew-6000gx-pro-107m","ruijie,rg-x30e","ruijie,rg-x30e-pro","ruijie,rg-x60-107m","ruijie,rg-x60-pro","xiaomi,mi-router-ax3000t","xiaomi,mi-router-wr30u","xiaomi,redmi-router-ax6000"]
+import os
+bf = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(sys.argv[1]))))), ".itb-board")
+# 上行路径推导不可靠时以转换器写出的 board 为准（存在才并入）
+try:
+    b = open(bf).read().strip()
+    if b and b not in boards: boards.append(b)
+except OSError:
+    pass
 missing = [b for b in boards if b not in s]
 if missing:
     anchor = "\t*)\n\t\tnand_do_upgrade \"$1\"\n\t\t;;\n\tesac"
@@ -1373,4 +1402,7 @@ for b in boards:
         sys.exit(1)
 print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
 PYEOF
+else
+  echo "ERROR: platform.sh 不存在，FIT 升级分支无法注入: ${PLATFORM_SH}"
+  exit 1
 fi
