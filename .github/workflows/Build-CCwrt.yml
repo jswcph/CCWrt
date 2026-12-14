@@ -1,4 +1,4 @@
-name: Build Itb-GDQ
+name: Build CCWrt-GDQ-itb
 
 on:
   workflow_dispatch:
@@ -193,16 +193,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            EXT="${f##*.}"; [ "$EXT" = "gz" ] && EXT="img.gz"; cp -a "$f" "$OUT/Itb-GDQ-${STAMP}-${DEVICE}.${EXT}"
+            EXT="${f##*.}"; [ "$EXT" = "gz" ] && EXT="img.gz"; cp -a "$f" "$OUT/CCWrt-GDQ-itb-${STAMP}-${DEVICE}.${EXT}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' -o -name '*sysupgrade*.img.gz' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-gdq-itb-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Itb-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-GDQ-itb-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -219,7 +219,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: Itb-GDQ-*-${{ github.run_number }}
+          pattern: CCWrt-GDQ-itb-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -241,16 +241,16 @@ jobs:
           if [ "$COUNT" != "$EXPECTED" ]; then
             echo "::warning::固件数量不完整：期望 $EXPECTED 个，实际 $COUNT 个，缺失机型本次不发布，其余正常发布"
           fi
-          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
+          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f4)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-gdq-itb-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Itb-GDQ Lede+6.12.93-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-GDQ-itb-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
