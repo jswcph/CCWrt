@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: '选择要编译的设备（all = 全部可编译的 MTK 机型）'
+        description: '选择要编译的设备（all = 全部机型，含 Airoha 光猫）'
         required: true
         default: 'all'
         type: choice
@@ -23,6 +23,9 @@ on:
           - netcore_n60
           - netcore_n60-pro
           - nokia_ea0326gmp
+          - nokia_xg-040g-md-ubi
+          - nokia_xg-040g-mf-ubi
+          - fiberhome_hg5382a
           - qihoo_360t7
           - ruijie_ew-6000gx-pro
           - ruijie_rg-x30e
@@ -61,7 +64,7 @@ jobs:
         run: |
           INPUT_DEVICE="${{ github.event.inputs.device }}"
           if [ -z "$INPUT_DEVICE" ] || [ "$INPUT_DEVICE" = "all" ]; then
-            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30-nand","cmcc_xr30-itb","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","tenda_be12-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30-nand","cmcc_xr30-itb","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","nokia_xg-040g-md-ubi","nokia_xg-040g-mf-ubi","fiberhome_hg5382a","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","tenda_be12-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"device\":[\"$INPUT_DEVICE\"]}" >> "$GITHUB_OUTPUT"
           fi
@@ -190,6 +193,7 @@ jobs:
           RUN_SUFFIX="${DATE}-${GITHUB_RUN_NUMBER}"
           OUT="/workdir/artifacts"
           mkdir -p "$OUT"
+          # 产物认 sysupgrade.bin 与 sysupgrade.itb: Airoha 光猫三台只产 sysupgrade.itb
           find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \) -exec ls -lh {} \;
           FOUND=0
           while IFS= read -r f; do
@@ -254,7 +258,7 @@ jobs:
           name: CCwrt-new Lede+6.18-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
-            - 设备：MTK798X
+            - 设备：MTK798X / Airoha AN7581·AN7583 光猫（XG-040G-MD/MF、HG5382A，itb）
             - 版本：25.12
             - 内核：6.18
             - LuCI：openwrt-25.12
