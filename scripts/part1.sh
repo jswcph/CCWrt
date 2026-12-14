@@ -6,6 +6,7 @@
 # 底子（已实测，MemTotal 239100 kB / 256MB 可用约 107M）：
 #   LEDE 19ee13283（2026-06-28 快照）+ luci feed openwrt-24.10 + 内核 6.12.93
 # 插件选择与设备支持来自 Mt7981-Lede main；插件版本一律拉最新，不钉版。
+# 
 #=================================================
 set -eo pipefail
 
@@ -861,9 +862,19 @@ if [ "${DEVICE:-}" = "tenda_be12-pro" ]; then
     echo "ERROR: 找不到 Filogic 镜像定义文件: ${TENDA_IMAGE_MK}"
     exit 1
   fi
+  # 回移植上游 tenda-mkdualimageheader（原厂 U-Boot 校验的 16 字节头：
+  # "God1" 魔数 + 4 字节零 + gzip 尾部 CRC32/长度）。钉的老树没有此函数。
   if ! grep -q 'define Build/tenda-mkdualimageheader' "${TENDA_IMAGE_MK}"; then
-    echo "ERROR: 当前源码缺少 tenda-mkdualimageheader 镜像处理函数"
-    exit 1
+    cat >> "${TENDA_IMAGE_MK}" <<'TENDA_BUILD_EOF'
+
+define Build/tenda-mkdualimageheader
+	printf '%b' "\x47\x6f\x64\x31\x00\x00\x00\x00" >"$@.new"
+	gzip -c "$@" | tail -c8 >>"$@.new"
+	cat "$@" >>"$@.new"
+	mv "$@.new" "$@"
+endef
+TENDA_BUILD_EOF
+    echo ">>> 已回移植 tenda-mkdualimageheader"
   fi
 
   install -D -m 0644 "${TENDA_DTS_SRC}" "${TENDA_DTS_DST}"
@@ -882,6 +893,8 @@ define Device/tenda_be12-pro
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   KERNEL_LOADADDR := 0x40000000
+  KERNEL_INITRAMFS := kernel-bin | lzma | \\
+	fit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
   IMAGE/sysupgrade.bin := append-kernel | tenda-mkdualimageheader | sysupgrade-tar kernel=$$@ | append-metadata
 endef
 TARGET_DEVICES += tenda_be12-pro
