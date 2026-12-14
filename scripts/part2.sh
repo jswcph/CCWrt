@@ -120,20 +120,20 @@ fi
 # DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
 # REVISION 由源码 getver 在构建时生成，.config 改不到它，
 # 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 Frp-GDQ-<构建日期 YYMMDD>。
+# ID / REVISION / DESCRIPTION 改写成 CCWrt-GDQ-<构建日期 YYMMDD>。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
 mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
 {
   echo '#!/bin/sh'
-  echo '# Frp-GDQ 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='Frp-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo '# CCWrt-GDQ 版本显示改写：首启执行一次'
+  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='Frp-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo 'exit 0'
 } > "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
 chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-echo ">>> 版本显示改写脚本已生成（Frp-GDQ-${BUILD_YYMMDD}）"
+echo ">>> 版本显示改写脚本已生成（CCWrt-GDQ-${BUILD_YYMMDD}）"
 
 
 #=================================================
@@ -267,11 +267,11 @@ fi
 echo ">>> 内核 6.12 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="Frp-GDQ"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 Frp-GDQ（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-GDQ"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-GDQ（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 Frp-GDQ 已确认"
+echo ">>> 固件版本名 CCWrt-GDQ 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
