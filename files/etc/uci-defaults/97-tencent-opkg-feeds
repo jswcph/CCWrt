@@ -5,12 +5,27 @@
 # （一行一个 URL）；旧 opkg 路径保留兼容，两边都处理。
 
 # --- apk（25.12 默认）---
+# 构建系统给每个启用的 feed 都生成一行源，但腾讯镜像是官方
+# OpenWrt 镜像、只有官方 feed，自定义 feed（openclash /
+# passwall / passwall_packages / helloworld）在镜像上不存在，
+# 留着 apk update 就报 wget error 8（404）。这里按白名单过滤：
+# 只留 targets 核心源和官方 feed（base/luci/packages/routing/
+# telephony/video），其余行删掉。host 不用换：新树生成的
+# mirrors.cloud.tencent.com 本身可用，只对官方域名做旧替换。
 APK_FEEDS="/etc/apk/repositories.d/distfeeds.list"
 if [ -f "$APK_FEEDS" ]; then
   TMP="${APK_FEEDS}.tmp"
-  sed -e 's#^https\?://downloads\.openwrt\.org#https://mirrors.tencent.com/lede#' \
-      -e 's#^https\?://mirrors\.openwrt\.org#https://mirrors.tencent.com/lede#' \
-      "$APK_FEEDS" > "$TMP"
+  awk '
+    /^[[:space:]]*(#|$)/ { print; next }
+    {
+      url = $1
+      sub(/^https?:\/\/downloads\.openwrt\.org/, "https://mirrors.tencent.com/lede", url)
+      sub(/^https?:\/\/mirrors\.openwrt\.org/, "https://mirrors.tencent.com/lede", url)
+      if (url ~ /\/targets\/.*\/packages\/packages\.adb$/ ||
+          url ~ /\/packages\/[^\/]+\/(base|luci|packages|routing|telephony|video)\/packages\.adb$/)
+        print url
+    }
+  ' "$APK_FEEDS" > "$TMP"
   if [ -s "$TMP" ]; then
     mv "$TMP" "$APK_FEEDS"
   else
