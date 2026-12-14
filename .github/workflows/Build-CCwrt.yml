@@ -1,4 +1,4 @@
-name: Build CCWrt-GDQ-Bin
+name: Build CCWrt-Empty-Bin
 
 on:
   workflow_dispatch:
@@ -193,16 +193,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/CCWrt-GDQ-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCWrt-Empty-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-empty-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCWrt-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Empty-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -219,7 +219,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: CCWrt-GDQ-*-${{ github.run_number }}
+          pattern: CCWrt-Empty-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -244,13 +244,13 @@ jobs:
           STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-empty-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: CCWrt-GDQ-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Empty-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
@@ -264,18 +264,9 @@ jobs:
             - WiFi 名称：OpenWrt_2.4G / OpenWrt_5G
             - WiFi 密码：password
 
-            ## 包含插件
-            - PassWall
-            - OpenClash
-            - frpc
-            - UU 加速器
-            - SmartDNS
-            - 文件管理
-            - 网络唤醒
-            - 定时重启
-            - AirConnect
-            - TTYD
-            - Argon
+            ## 说明
+            空固件：不含 PassWall、OpenClash、SmartDNS、UU 加速器、frpc、网络唤醒、
+            AirConnect，ubi 可用空间最大化，可自行在「软件包」里安装需要的插件。
 
             附件：固件文件
           files: artifacts/*
