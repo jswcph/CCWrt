@@ -884,7 +884,7 @@ TENDA_BUILD_EOF
   fi
 
   install -D -m 0644 "${TENDA_DTS_SRC}" "${TENDA_DTS_DST}"
-  # Itb-GDQ: Ai-Uboot itb-104m 合并布局 —— kernel+ubi+CFG+MISC2 合并为
+  # CCWrt-GDQ-itb: Ai-Uboot itb-104m 合并布局 —— kernel+ubi+CFG+MISC2 合并为
   # ubi@0x780000 104MiB，裸 NAND 去 nmbm/bmt。锚点缺失直接失败。
   python3 - "${TENDA_DTS_DST}" <<'TENDA_DTS_PY'
 import pathlib, re, sys
@@ -1008,7 +1008,7 @@ case "${DEVICE:-}" in
 esac
 
 #=================================================
-# Itb-GDQ：全部 NAND 机型转 FIT(.itb)
+# CCWrt-GDQ-itb：全部 NAND 机型转 FIT(.itb)
 # eMMC（GPT，无 itb 概念）不走这里。BE12 为 NAND itb-104m，走转换器。
 # 转换失败直接 exit 1，禁止静默出 bin（见 scripts/itb-convert.py）。
 #=================================================

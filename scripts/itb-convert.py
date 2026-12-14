@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Itb-GDQ: 把当前 DEVICE 的 filogic.mk 定义转换为 FIT(sysupgrade.itb) 配方，
+# CCWrt-GDQ-itb: 把当前 DEVICE 的 filogic.mk 定义转换为 FIT(sysupgrade.itb) 配方，
 # 并把其 DTS 的 nmbm 改为裸 NAND ubi。仅 NAND 机型调用（eMMC 不走这里）。
-# 原则：锚点/定义/DTS 任一找不到直接失败，绝不静默跳过（Frp-GDQ 教训）。
+# 原则：锚点/定义/DTS 任一找不到直接失败，绝不静默跳过（CCWrt-GDQ-Bin 教训）。
 import pathlib, re, sys
 
 src = pathlib.Path(sys.argv[1]); device = sys.argv[2]
