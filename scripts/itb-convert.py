@@ -109,6 +109,50 @@ for f in files:
     if t != orig:
         f.write_text(t); print(f"DTS 去 nmbm: {f.name}")
 # ubi 分区注入 linux,ubi + fit 卷；chosen 注入 rootdisk（对齐 rax3000me 实测写法）
+# DTS 语法：属性必须在子节点之前。注入的属性一律放节点开头，子节点放节点末尾；
+# 已有 compatible 的分区（如 Nokia part1 已注入）不重复注入，否则 duplicate compatible。
+def _node_end(t, open_idx):
+    """t[open_idx] == '{'，返回配对 '}' 的下标（跳过字符串与注释）。"""
+    depth, i = 0, open_idx
+    while i < len(t):
+        c = t[i]
+        if c == '"':
+            i += 1
+            while i < len(t) and t[i] != '"':
+                i += 2 if t[i] == '\\' else 1
+        elif t.startswith('//', i):
+            i = t.find('\n', i)
+            if i < 0: break
+        elif t.startswith('/*', i):
+            i = t.find('*/', i)
+            if i < 0: break
+            i += 1
+        elif c == '{':
+            depth += 1
+        elif c == '}':
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+def _top_level(block):
+    """只保留节点自身层级的文本（去掉子节点内容），用于查本层属性。"""
+    out, depth, i = [], 0, 0
+    while i < len(block):
+        c = block[i]
+        if c == '"':
+            j = i + 1
+            while j < len(block) and block[j] != '"':
+                j += 2 if block[j] == '\\' else 1
+            if depth == 0: out.append(block[i:j + 1])
+            i = j + 1; continue
+        if c == '{': depth += 1
+        elif c == '}': depth -= 1
+        elif depth == 0: out.append(c)
+        i += 1
+    return "".join(out)
+
 joined = "".join(f.read_text() for f in files)
 if ALREADY_ITB:
     # 已 itb 机型 DTS 自带 fit 卷/rootdisk，只核对不注入
@@ -119,18 +163,47 @@ elif 'volname = "fit"' not in joined:
     done = False
     for f in files:
         t = f.read_text()
-        m = re.search(r'(partition@[0-9a-fA-F]+ \{[^}]*?label = "ubi";[^}]*?reg = <[^>]*>;)', t, re.S)
-        if m:
-            ins = m.group(1) + '\n\t\t\t\tcompatible = "linux,ubi";\n\t\t\t\tvolumes { ubi_rootdisk: ubi-volume-fit { volname = "fit"; }; };'
-            f.write_text(t[:m.start(1)] + ins + t[m.end(1):]); done = True
+        for m in re.finditer(r'partition@[0-9a-fA-F]+\s*\{', t):
+            end = _node_end(t, m.end() - 1)
+            if end < 0:
+                continue
+            block = t[m.end():end]
+            if 'label = "ubi";' not in _top_level(block):
+                continue
+            # compatible 放节点开头（已有则不重复）；volumes 子节点放节点末尾
+            if not re.search(r'(?m)^\s*compatible\s*=', _top_level(block)):
+                block = '\n\t\t\t\tcompatible = "linux,ubi";' + block
+            vm = re.search(r'\bvolumes\s*\{', block)
+            if vm:  # 已有 volumes 子节点：fit 卷注入其内部，不再建第二个 volumes
+                block = (block[:vm.end()] +
+                         ' ubi_rootdisk: ubi-volume-fit { volname = "fit"; };' +
+                         block[vm.end():])
+            else:
+                block += '\n\t\t\t\tvolumes { ubi_rootdisk: ubi-volume-fit { volname = "fit"; }; };\n\t\t\t'
+            f.write_text(t[:m.end()] + block + t[end:]); done = True
             print(f"ubi fit 卷注入: {f.name}"); break
+        if done:
+            break
     if not done:
         sys.exit("ERROR: DTS 找不到 label=ubi 分区，无法注入 fit 卷")
-if not ALREADY_ITB and "rootdisk =" not in dts.read_text():
+if not ALREADY_ITB and "rootdisk =" not in joined:
     t = dts.read_text()
-    t = re.sub(r'(compatible\s*=\s*"[^"]+"[^;]*;)',
-               r'\1\n\tchosen { bootargs-override = "root=/dev/fit0 rootwait"; rootdisk = <&ubi_rootdisk>; };',
-               t, count=1)
+    props = ""
+    if "bootargs-override =" not in joined:
+        props += '\n\t\tbootargs-override = "root=/dev/fit0 rootwait";'
+    props += '\n\t\trootdisk = <&ubi_rootdisk>;'
+    cm = re.search(r'(?m)^[ \t]*chosen\s*\{', t)
+    if cm:
+        # 已有 chosen：属性注入节点开头（在任何子节点之前）
+        t = t[:cm.end()] + props + t[cm.end():]
+    else:
+        # 无 chosen：在根节点末尾建 chosen 子节点。绝不能插在 root 的
+        # compatible 之后——model 等属性还在后面，会报
+        # "Properties must precede subnodes"（x60-107m/ew-6000gx-pro #46 实测）。
+        rm = re.search(r'(?m)^/\s*\{', t)
+        rend = _node_end(t, rm.end() - 1) if rm else -1
+        node = f'\n\tchosen {{{props}\n\t}};\n'
+        t = t[:rend] + node + t[rend:] if rend >= 0 else t + f'\n/ {{{node}}};\n'
     dts.write_text(t); print("chosen rootdisk 已注入")
 if not board:
     sys.exit(f"ERROR: {dts.name} 无 compatible，无法确定 board_name")
