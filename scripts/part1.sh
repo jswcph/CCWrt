@@ -1005,6 +1005,35 @@ case "${DEVICE:-}" in
     ;;
 esac
 
+#-------------------------------------------------
+# Airoha 光猫（9 台）默认网口：lan1=WAN，lan2/3/4=LAN，不用 PON
+# 上游默认 lan1-4 全 LAN、pon0 当 WAN；改 02_network 锚点行，
+# 出厂/恢复出厂即正确，keep-config 升级不覆盖用户改动。
+# 想用 PON 拨号的用户在 LuCI 把 lan1 加回 br-lan、wan 设备改 pon0。
+# 断言 an7581 恰好 2 处、an7583 恰好 1 处，防上游漂移静默错改。
+#-------------------------------------------------
+echo "==== Airoha 光猫默认网口改 lan1=WAN ===="
+python3 - "${SRC_DIR}" <<'PY'
+import pathlib
+import sys
+
+src = pathlib.Path(sys.argv[1])
+old = 'ucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"'
+new = 'ucidef_set_interfaces_lan_wan "lan2 lan3 lan4" "lan1"'
+for sub, expect in (("an7581", 2), ("an7583", 1)):
+    path = src / "target/linux/airoha" / sub / "base-files/etc/board.d/02_network"
+    if not path.is_file():
+        raise SystemExit(f"ERROR: 找不到 {path}")
+    content = path.read_text()
+    count = content.count(old)
+    if count != expect:
+        raise SystemExit(
+            f"ERROR: {path} 锚点出现 {count} 处，期望 {expect} 处，上游已漂移"
+        )
+    path.write_text(content.replace(old, new))
+    print(f">>> {sub} 02_network 已改 lan1=WAN（{count} 处）")
+PY
+
 #=================================================
 # [5/8] 写入并规范化自定义 Feeds
 #=================================================
