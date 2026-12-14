@@ -20,6 +20,14 @@ if [ -z "${DEVICE:-}" ]; then
 fi
 
 DEVICE_CONFIG="${BASE_DIR}/config/devices/${DEVICE}.config"
+
+# Airoha 光猫三台 (AN7581/AN7583): 无 WiFi、无 mediatek/mt76/TurboACC,
+# base.config 里的无线相关项对它们豁免 (见 4a 豁免与设备 config 的
+# wpad-openssl 禁用行); 插件预置照搬, WiFi 预置靠 wifi-iface 守卫跳过。
+IS_AIROHA=0
+case "${DEVICE}" in
+  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a) IS_AIROHA=1 ;;
+esac
 BASE_CONFIG="${BASE_DIR}/config/base.config"
 
 echo "==============================================="
@@ -194,6 +202,14 @@ while read -r st src sym; do
     *) continue ;;
   esac
   if [ "${st}" = "y" ]; then
+    # airoha 豁免: mediatek/mt76/TurboACC/wpad 类符号在光猫上
+    # 本就不该存在, 缺失不算丢包 (base.config 目前无此类 =y,
+    # 这是防以后往 base 加 MTK 专属包时误伤光猫的兜底)
+    if [ "${IS_AIROHA}" = "1" ]; then
+      case "${sym}" in
+        *mediatek*|*mt76*|*turboacc*|CONFIG_PACKAGE_wpad-openssl) continue ;;
+      esac
+    fi
     if ! grep -qx "${sym}=y" "${FINAL_CONFIG}"; then
       MISSING="${MISSING} ${sym}"
     fi
@@ -259,7 +275,7 @@ fi
 echo ">>> 目标板/子目标/设备符号全部存活"
 
 # ---- 4b. 固定校验 ----
-# 内核版本：最新树 mediatek 内核必须是 6.18（2026-12-14 核对 KERNEL_PATCHVER:=6.18）
+# 内核版本：最新树 mediatek 与 airoha 内核都必须是 6.18（2026-12-14 核对两边 KERNEL_PATCHVER:=6.18）
 if ! grep -qx 'CONFIG_LINUX_6_18=y' "${FINAL_CONFIG}"; then
   echo "ERROR: 最终内核不是 6.18（最新树内核漂移，检查 part2 校验是否需更新）"
   grep -E '^CONFIG_LINUX_[0-9_]+=y' "${FINAL_CONFIG}" || true
@@ -300,6 +316,19 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
   exit 1
 fi
 echo ">>> dnsmasq-full 已确认"
+
+# Airoha 光猫 PON 包硬校验: 设备 config 已显式写 =y (4a 会查),
+# 这里再点名一次核心四件套, 防 DEVICE_PACKAGES/符号改名静默丢 PON
+if [ "${IS_AIROHA}" = "1" ]; then
+  for pon_sym in CONFIG_PACKAGE_kmod-airoha-xpon CONFIG_PACKAGE_airoha-ponctl \
+      CONFIG_PACKAGE_airoha-pond CONFIG_PACKAGE_luci-app-pon; do
+    if ! grep -qx "${pon_sym}=y" "${FINAL_CONFIG}"; then
+      echo "ERROR: 光猫 PON 包 ${pon_sym} 没有被选上 (packages feed 的 pon/ 类别是否还在?)"
+      exit 1
+    fi
+  done
+  echo ">>> Airoha PON 包已确认 (xpon/ponctl/pond/luci-app-pon)"
+fi
 
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
 # 2026-12-08 用户点名启用 luci-app-wol 与独立 SmartDNS，已移出黑名单；

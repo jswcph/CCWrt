@@ -1037,6 +1037,13 @@ lines = path.read_text().splitlines()
 #     以后若加回 oaf，必须同时恢复复刻线的 appfilter 去重逻辑。
 #   kenzok8 —— main 的插件集里没有 ddnsto，不需要；它自带大量重名包，
 #     加进来只会增加重复定义风险。AirConnect 改走小包注入（见 [6/8]）。
+#   pon_drivers / pon_userspace（pbs05）—— 不加。2026-12-14 核实：
+#     最新 LEDE 树已自带整套 Airoha 光猫支持（target/linux/airoha
+#     设备定义/DTS/PON 内核补丁），pon 包在 coolsnowwolf/packages
+#     feed 的 pon/ 类别里（airoha-xpon/airoha-pon-frontends/
+#     airoha-ponctl/airoha-pon-daemons/luci-app-pon），feeds.conf.default
+#     本就带 packages feed。再加 pbs05 两个 feed 只会同名包重复定义。
+#     [8/8] 对三台光猫做 pon 包存在性校验，缺了直接报错。
 managed = {
     "passwall": "https://github.com/Openwrt-Passwall/openwrt-passwall",
     "passwall_packages": "https://github.com/Openwrt-Passwall/openwrt-passwall-packages",
@@ -1362,6 +1369,22 @@ for ac_pkg in airconnect luci-app-airconnect; do
   fi
 done
 echo ">>> AirConnect 本地包已就位"
+
+# Airoha 光猫三台: pon 包必须来自 packages feed 的 pon/ 类别
+# (2026-12-14 核实自带, 不加 pbs05 feed 防重名); 缺任一直接报错,
+# 不让 DEVICE_PACKAGES 里的 pon 包被 defconfig 静默丢弃。
+case "${DEVICE:-}" in
+  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a)
+    for pon_pkg in airoha-xpon airoha-pon-frontends airoha-ponctl \
+        airoha-pon-daemons luci-app-pon; do
+      if [ ! -e "${SRC_DIR}/package/feeds/packages/${pon_pkg}" ]; then
+        echo "错误：光猫 pon 包 ${pon_pkg} 不在 package/feeds/packages 下（packages feed 的 pon/ 类别没了？）"
+        exit 1
+      fi
+    done
+    echo ">>> Airoha pon 包已就位（packages feed pon/ 类别）"
+    ;;
+esac
 
 #=================================================
 # 完成
