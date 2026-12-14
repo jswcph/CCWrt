@@ -4,11 +4,12 @@
 # 每脚本独立标记，避免首开机先跑的脚本写标记后跳过后面的预置。
 PRESET_MARK="/etc/config/.frp-gdq-preset-done-98-turboacc"
 [ -f "$PRESET_MARK" ] && exit 0
-# Airoha 光猫 (XG-040G-MD/MF、HG5382A) 没有 TurboACC
+# Airoha 光猫九台 (XG-040G-MD/MF/TF、HG5382A、HG5585F-CT/CU、
+# HM2004-DU、ZN515/ZN504XG-D) 没有 TurboACC
 # (airoha target 无 router feature, 默认包不带 luci-app-turboacc),
 # 直接跳过, 不写一份没人读的 /etc/config/turboacc。
 case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
-    nokia,xg-040g-md-ubi|nokia,xg-040g-mf-ubi|fiberhome,hg5382a)
+    nokia,xg-040g-md-ubi|nokia,xg-040g-mf-ubi|fiberhome,hg5382a|nokia,xg-040g-tf-ubi|fiberhome,hg5585f-ct|fiberhome,hg5585f-cu|h3c,hm2004-du|znxt,zn515xg-d|znxt,zn504xg-d)
         touch "$PRESET_MARK"; exit 0 ;;
 esac
 # TurboACC 出厂预置：硬件流量卸载 + 全锥形 NAT + BBR，
