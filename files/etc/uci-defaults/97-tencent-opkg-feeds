@@ -1,6 +1,24 @@
 #!/bin/sh
 # 首次启动时将官方 OpenWrt 软件源切换到腾讯镜像。
 # 保留构建系统生成的版本号、目标路径和架构，避免硬编码某个固件版本。
+# CCwrt-new（25.12）默认 apk 包管理：源在 /etc/apk/repositories.d/distfeeds.list
+# （一行一个 URL）；旧 opkg 路径保留兼容，两边都处理。
+
+# --- apk（25.12 默认）---
+APK_FEEDS="/etc/apk/repositories.d/distfeeds.list"
+if [ -f "$APK_FEEDS" ]; then
+  TMP="${APK_FEEDS}.tmp"
+  sed -e 's#^https\?://downloads\.openwrt\.org#https://mirrors.tencent.com/lede#' \
+      -e 's#^https\?://mirrors\.openwrt\.org#https://mirrors.tencent.com/lede#' \
+      "$APK_FEEDS" > "$TMP"
+  if [ -s "$TMP" ]; then
+    mv "$TMP" "$APK_FEEDS"
+  else
+    rm -f "$TMP"
+  fi
+fi
+
+# --- opkg（旧路径兼容）---
 FEEDS="/etc/opkg/distfeeds.conf"
 [ -f "$FEEDS" ] || exit 0
 
