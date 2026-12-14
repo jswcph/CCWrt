@@ -22,6 +22,11 @@ GOLANG_OVERRIDE_REPO="${GOLANG_OVERRIDE_REPO:-https://github.com/coolsnowwolf/pa
 #（airconnect 1.12.4-1 + luci-app-airconnect 1.0.3-1，已核对依赖齐全）。
 SMALL_PACKAGE_COMMIT="${SMALL_PACKAGE_COMMIT:-307b556e468aa1cb6580917104eac4e7de5d457e}"
 SMALL_PACKAGE_REPO="${SMALL_PACKAGE_REPO:-https://github.com/kenzok8/small-package}"
+# TurboACC 注入源：coolsnowwolf/luci 的 openwrt-24.10 分支
+#（与 Frp-GDQ 同版；luci feed 的 openwrt-25.12 分支没有
+# luci-app-turboacc，默认包引用会被 defconfig 静默丢弃）。
+TURBOACC_LUCI_REPO="${TURBOACC_LUCI_REPO:-https://github.com/coolsnowwolf/luci}"
+TURBOACC_LUCI_BRANCH="${TURBOACC_LUCI_BRANCH:-openwrt-24.10}"
 # 宿主机 Go（编译 Mihomo 用；main 原来装 1.25.1，这里升到当前稳定版）
 HOST_GO_VERSION="${HOST_GO_VERSION:-1.27.4}"
 SRC_DIR="${SRC_DIR:-$(pwd)/openwrt}"
@@ -1043,7 +1048,7 @@ lines = path.read_text().splitlines()
 #     feed 的 pon/ 类别里（airoha-xpon/airoha-pon-frontends/
 #     airoha-ponctl/airoha-pon-daemons/luci-app-pon），feeds.conf.default
 #     本就带 packages feed。再加 pbs05 两个 feed 只会同名包重复定义。
-#     [8/8] 对三台光猫做 pon 包存在性校验，缺了直接报错。
+#     [8/8] 对九台光猫做 pon 包存在性校验，缺了直接报错。
 managed = {
     "passwall": "https://github.com/Openwrt-Passwall/openwrt-passwall",
     "passwall_packages": "https://github.com/Openwrt-Passwall/openwrt-passwall-packages",
@@ -1141,7 +1146,7 @@ grep -nE '^[[:space:]]*src-' "${FEEDS_FILE}" || true
 unset FEEDS_FILE
 
 #=================================================
-# [6/8] 更新 Feeds + Go 工具链覆盖 + AirConnect 注入 + 安装 Feeds
+# [6/8] 更新 Feeds + Go 工具链覆盖 + AirConnect/TurboACC 注入 + 安装 Feeds
 #=================================================
 
 echo "==== [6/8] 更新并安装所有 Feeds ===="
@@ -1212,8 +1217,61 @@ cd "${SRC_DIR}"
 rm -rf "${AC_TMP}"
 echo ">>> AirConnect 已注入 package/（airconnect + luci-app-airconnect）"
 
+# ---------- TurboACC 注入 ----------
+# luci-app-turboacc 在 luci feed 的 openwrt-25.12 分支不存在
+#（24.10 / master 有，25.12 没有，2026-12-14 实测），
+# LEDE DEFAULT_PACKAGES.router 虽然引用它，defconfig 也会
+# 静默丢弃——BE12 实刷确认插件和预置（硬件卸载/全锥形/BBR）
+# 都没生效。照 AirConnect 先例：只从 coolsnowwolf/luci
+# openwrt-24.10 分支取 applications/luci-app-turboacc 一个
+# 目录复制进 package/ 作为本地包。注意其 Makefile 末尾是
+# 相对路径 include ../../luci.mk（feed 里指 feed 根目录的
+# luci.mk），复制到 package/ 后必须改写成
+# $(TOPDIR)/feeds/luci/luci.mk，否则找不到文件构建直接挂
+#（2026-12-14 实测源 Makefile 确认）；中文包
+# luci-i18n-turboacc-zh-cn 由 luci.mk 按 po/zh_Hans 生成。
+# 不要用 master 版：配置符号和默认值都变了。
+# 依赖 kmod-ipt-offload 在 LEDE 树内，kmod-tcp-bbr 随
+# INCLUDE_BBR_CCA 默认 y 拉入。base.config 已显式选包，
+# part2 会硬校验，注入失败不会再静默出无 TurboACC 的固件。
+echo "==== 注入 TurboACC 本地包 ===="
+TA_TMP="$(mktemp -d)"
+git init -q "${TA_TMP}/luci"
+cd "${TA_TMP}/luci"
+git remote add origin "${TURBOACC_LUCI_REPO}"
+git sparse-checkout init --cone
+git sparse-checkout set applications/luci-app-turboacc
+git fetch -q --depth 1 origin "${TURBOACC_LUCI_BRANCH}"
+git checkout -q FETCH_HEAD
+echo ">>> TurboACC 源: ${TURBOACC_LUCI_REPO} @ ${TURBOACC_LUCI_BRANCH} $(git rev-parse HEAD)"
+if [ ! -f "${TA_TMP}/luci/applications/luci-app-turboacc/Makefile" ]; then
+  echo "ERROR: luci ${TURBOACC_LUCI_BRANCH} 源里找不到 applications/luci-app-turboacc"
+  exit 1
+fi
+rm -rf "${SRC_DIR}/package/luci-app-turboacc"
+cp -a "${TA_TMP}/luci/applications/luci-app-turboacc" "${SRC_DIR}/package/luci-app-turboacc"
+sed -i 's|^include ../../luci\.mk$|include $(TOPDIR)/feeds/luci/luci.mk|' \
+  "${SRC_DIR}/package/luci-app-turboacc/Makefile"
+if ! grep -qx 'include $(TOPDIR)/feeds/luci/luci.mk' \
+    "${SRC_DIR}/package/luci-app-turboacc/Makefile"; then
+  echo "ERROR: luci-app-turboacc Makefile 的 luci.mk include 路径改写失败（上游 Makefile 变了？）"
+  exit 1
+fi
+cd "${SRC_DIR}"
+rm -rf "${TA_TMP}"
+echo ">>> TurboACC 已注入 package/（luci-app-turboacc，24.10 版）"
+
 # ---------- 安装 Feeds ----------
 ./scripts/feeds install -a
+
+# ---------- TurboACC 去重：保留注入的 24.10 版 ----------
+# 当前 luci feed（25.12）没有 luci-app-turboacc，install -a
+# 不会装它；若将来 feed 加回同名包，安装链接会与 package/
+# 里的注入版重复定义，这里撤掉 feed 版、只留注入版。
+if [ -e "${SRC_DIR}/package/feeds/luci/luci-app-turboacc" ]; then
+  rm -rf "${SRC_DIR}/package/feeds/luci/luci-app-turboacc"
+  echo ">>> luci feed 自带 luci-app-turboacc 已撤掉，保留注入的 24.10 版"
+fi
 
 # ---------- PassWall 去重：用官方 passwall feed 替换 luci feed 自带版 ----------
 # luci feed（openwrt-25.12）自带一份 luci-app-passwall，install -a 按
@@ -1370,11 +1428,22 @@ for ac_pkg in airconnect luci-app-airconnect; do
 done
 echo ">>> AirConnect 本地包已就位"
 
-# Airoha 光猫三台: pon 包必须来自 packages feed 的 pon/ 类别
+# TurboACC 注入结果
+if [ ! -f "${SRC_DIR}/package/luci-app-turboacc/Makefile" ]; then
+  echo "错误：luci-app-turboacc 注入失败，package/ 里找不到"
+  exit 1
+fi
+if [ -e "${SRC_DIR}/package/feeds/luci/luci-app-turboacc" ]; then
+  echo "错误：package/feeds/luci 下还有 luci-app-turboacc，与注入版重复定义"
+  exit 1
+fi
+echo ">>> TurboACC 本地包已就位（注入的 24.10 版）"
+
+# Airoha 光猫九台: pon 包必须来自 packages feed 的 pon/ 类别
 # (2026-12-14 核实自带, 不加 pbs05 feed 防重名); 缺任一直接报错,
 # 不让 DEVICE_PACKAGES 里的 pon 包被 defconfig 静默丢弃。
 case "${DEVICE:-}" in
-  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a)
+  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a|nokia_xg-040g-tf-ubi|fiberhome_hg5585f-ct|fiberhome_hg5585f-cu|h3c_hm2004-du|znxt_zn515xg-d|znxt_zn504xg-d)
     for pon_pkg in airoha-xpon airoha-pon-frontends airoha-ponctl \
         airoha-pon-daemons luci-app-pon; do
       if [ ! -e "${SRC_DIR}/package/feeds/packages/${pon_pkg}" ]; then

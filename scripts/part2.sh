@@ -21,12 +21,14 @@ fi
 
 DEVICE_CONFIG="${BASE_DIR}/config/devices/${DEVICE}.config"
 
-# Airoha 光猫三台 (AN7581/AN7583): 无 WiFi、无 mediatek/mt76/TurboACC,
-# base.config 里的无线相关项对它们豁免 (见 4a 豁免与设备 config 的
-# wpad-openssl 禁用行); 插件预置照搬, WiFi 预置靠 wifi-iface 守卫跳过。
+# Airoha 光猫九台 (AN7581/AN7583): 无 mediatek/TurboACC, 部分带
+# MT7916 WiFi; base.config 里的 MTK 专属项对它们豁免 (见 4a 豁免;
+# 无 WiFi 的靠设备 config 的 wpad-openssl 禁用行覆盖 base, 带 WiFi
+# 的在设备 config 显式写 wpad-openssl=y 由 4a 核对); 插件预置照搬,
+# 无 WiFi 机型的 WiFi 预置靠 wifi-iface 守卫跳过。
 IS_AIROHA=0
 case "${DEVICE}" in
-  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a) IS_AIROHA=1 ;;
+  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|fiberhome_hg5382a|nokia_xg-040g-tf-ubi|fiberhome_hg5585f-ct|fiberhome_hg5585f-cu|h3c_hm2004-du|znxt_zn515xg-d|znxt_zn504xg-d) IS_AIROHA=1 ;;
 esac
 BASE_CONFIG="${BASE_DIR}/config/base.config"
 
@@ -128,20 +130,21 @@ fi
 # DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
 # REVISION 由源码 getver 在构建时生成，.config 改不到它，
 # 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 CCwrt-new-<构建日期 YYMMDD>。
+# ID / REVISION / DESCRIPTION 改写成 CCwrt-GDQ-<构建日期 YYMMDD>
+#（命名规则：<前缀>-GDQ-<YYMMDD>，分支名不进固件名，见 README）。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
 mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
 {
   echo '#!/bin/sh'
-  echo '# CCwrt-new 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCwrt-new-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo '# CCwrt-GDQ 版本显示改写：首启执行一次'
+  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCwrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCwrt-new-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCwrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo 'exit 0'
-} > "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-new-version"
-chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-new-version"
-echo ">>> 版本显示改写脚本已生成（CCwrt-new-${BUILD_YYMMDD}）"
+} > "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-gdq-version"
+chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-gdq-version"
+echo ">>> 版本显示改写脚本已生成（CCwrt-GDQ-${BUILD_YYMMDD}）"
 
 
 #=================================================
@@ -207,7 +210,7 @@ while read -r st src sym; do
     # 这是防以后往 base 加 MTK 专属包时误伤光猫的兜底)
     if [ "${IS_AIROHA}" = "1" ]; then
       case "${sym}" in
-        *mediatek*|*mt76*|*turboacc*|CONFIG_PACKAGE_wpad-openssl) continue ;;
+        *mediatek*|*mt76*|*turboacc*) continue ;;
       esac
     fi
     if ! grep -qx "${sym}=y" "${FINAL_CONFIG}"; then
@@ -239,7 +242,7 @@ echo ">>> 设备配置关掉的软件包确认均未选上"
 # ---- 4a2. 目标符号存活校验 ----
 # 设备配置里的 CONFIG_TARGET_*（板/子目标/设备）若被 defconfig 丢弃，
 # 说明树里根本没有这台设备（part1 注入没生效、或上游压根不存在，
-# 如 Airoha 三台），4a 的软件包校验发现不了这类问题——符号不在
+# 如 Airoha 光猫），4a 的软件包校验发现不了这类问题——符号不在
 # CONFIG_PACKAGE_* 里。这里逐个核对：设备配置写了 =y 的每个
 # CONFIG_TARGET_* 符号，最终 .config 里必须仍是 =y，缺一个就报错。
 TARGET_SYMS="$(mktemp)"
@@ -284,11 +287,11 @@ fi
 echo ">>> 内核 6.18 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCwrt-new"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCwrt-new（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCwrt-GDQ"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCwrt-GDQ（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCwrt-new 已确认"
+echo ">>> 固件版本名 CCwrt-GDQ 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
