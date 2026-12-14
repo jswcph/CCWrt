@@ -1,6 +1,8 @@
-# CCWrt-GDQ-Bin
+# CCWrt-Empty-Bin
 
 个人实验性开发Lede固件，谢绝分享。
 
-本分支：基于 LEDE 19ee13283（内核 6.12.93）的全插件固件线，固件版本名 CCWrt-GDQ-<YYMMDD>。
+本分支：基于 LEDE 19ee13283（内核 6.12.93）的空固件线，固件版本名 CCWrt-Empty-<YYMMDD>。
+不含 PassWall、OpenClash、SmartDNS、UU 加速器、frpc、网络唤醒、AirConnect，
+ubi 可用空间最大化，可自行安装需要的插件。
 固件版本名在 `config/base.config` 顶部的 `CONFIG_VERSION_DIST` 处修改。
