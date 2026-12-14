@@ -1,4 +1,4 @@
-name: Build Frp-GDQ
+name: Build CCWrt-GDQ-Bin
 
 on:
   workflow_dispatch:
@@ -193,16 +193,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/Frp-GDQ-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCWrt-GDQ-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Frp-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -219,7 +219,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: Frp-GDQ-*-${{ github.run_number }}
+          pattern: CCWrt-GDQ-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -244,13 +244,13 @@ jobs:
           STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Frp-GDQ Lede+6.12.93-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-GDQ-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
