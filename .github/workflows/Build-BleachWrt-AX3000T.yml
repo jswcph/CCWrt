@@ -1,0 +1,285 @@
+name: Build Itb-GDQ
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: '选择要编译的设备（all = 全部可编译的 MTK 机型）'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - abt_asr3000
+          - cmcc_rax3000m-emmc
+          - cmcc_rax3000m-nand
+          - cmcc_rax3000me-nand
+          - cmcc_xr30-emmc
+          - cmcc_xr30-nand
+          - cmcc_xr30
+          - cudy_tr3000-mod
+          - h3c_magic-nx30-pro
+          - jcg_q30-pro
+          - netcore_n60
+          - netcore_n60-pro
+          - nokia_ea0326gmp
+          - qihoo_360t7
+          - ruijie_ew-6000gx-pro
+          - ruijie_rg-x30e
+          - ruijie_rg-x30e-pro
+          - ruijie_rg-x60-107m
+          - ruijie_rg-x60-pro
+          - tenda_be12-pro
+          - xiaomi_mi-router-ax3000t
+          - xiaomi_mi-router-wr30u
+          - xiaomi_redmi-router-ax6000
+      lede_commit:
+        description: 'LEDE source commit to build (light base, do not change casually)'
+        required: true
+        default: '19ee132838ed55d1fbf32fdc59437b2df7def708'
+
+concurrency:
+  group: build-lede-lite-${{ inputs.device }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  LEDE_COMMIT: ${{ inputs.lede_commit }}
+  REPO_URL: https://github.com/coolsnowwolf/lede
+  REPO_BRANCH: master
+  TZ: Asia/Shanghai
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        run: |
+          INPUT_DEVICE="${{ github.event.inputs.device }}"
+          if [ -z "$INPUT_DEVICE" ] || [ "$INPUT_DEVICE" = "all" ]; then
+            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","tenda_be12-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"device\":[\"$INPUT_DEVICE\"]}" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build ${{ matrix.device }}
+    needs: prepare
+    runs-on: ubuntu-22.04
+    timeout-minutes: 600
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    env:
+      DEVICE: ${{ matrix.device }}
+
+    steps:
+      - name: Checkout build scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          path: build-repo
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Prepare workspace
+        shell: bash
+        run: |
+          set -eux
+          sudo mkdir -p /workdir
+          sudo chown -R "$USER:$USER" /workdir
+          cp -a "$GITHUB_WORKSPACE/build-repo/." /workdir/
+          chmod +x /workdir/scripts/part1.sh /workdir/scripts/part2.sh
+          ls -la /workdir
+
+      - name: Run part1 (feeds and source)
+        shell: bash
+        working-directory: /workdir
+        env:
+          BASE_DIR: /workdir
+          SRC_DIR: /workdir/openwrt
+          GITHUB_WORKSPACE: /workdir
+        run: |
+          set -eux
+          ./scripts/part1.sh
+
+      - name: Run part2 (config and checks)
+        shell: bash
+        working-directory: /workdir
+        env:
+          BASE_DIR: /workdir
+          SRC_DIR: /workdir/openwrt
+          GITHUB_WORKSPACE: /workdir
+        run: |
+          set -eux
+          ./scripts/part2.sh
+
+      - name: Restore caches
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /workdir/openwrt/dl
+            /workdir/openwrt/.ccache
+          key: cache-lede-lite-${{ env.DEVICE }}-
+          restore-keys: |
+            cache-lede-lite-${{ env.DEVICE }}-
+
+      - name: Clean stale Go module cache
+        shell: bash
+        run: |
+          # geoview 等 Go 包的模块缓存 dl/go-mod-cache 一旦在缓存里损坏
+          # （如 protobuf 模块缺文件），恢复回来会反复编译失败；
+          # 每次构建删掉它，让 Go 从 dl 里的模块包重新解压，
+          # 不影响其他下载缓存。
+          rm -rf /workdir/openwrt/dl/go-mod-cache
+
+      - name: Download packages
+        shell: bash
+        working-directory: /workdir/openwrt
+        run: |
+          set -eux
+          make download -j"$(nproc)" V=s
+          find dl -size -1024c -exec ls -l {} \;
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        id: compile
+        shell: bash
+        working-directory: /workdir/openwrt
+        run: |
+          set -eux
+          echo -e "$(nproc) thread compile"
+          make -j"$(nproc)" V=s
+
+      - name: Show ccache stats
+        if: always()
+        shell: bash
+        run: |
+          ccache -s || true
+
+      - name: Save caches
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /workdir/openwrt/dl
+            /workdir/openwrt/.ccache
+          key: cache-lede-lite-${{ env.DEVICE }}-${{ github.run_id }}
+
+      - name: Collect firmware artifacts
+        id: meta
+        shell: bash
+        working-directory: /workdir/openwrt
+        run: |
+          set -eux
+          DATE="$(date +'%Y%m%d')"
+          STAMP="$(date +'%y%m%d')"
+          RUN_SUFFIX="${DATE}-${GITHUB_RUN_NUMBER}"
+          OUT="/workdir/artifacts"
+          mkdir -p "$OUT"
+          find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' -o -name '*sysupgrade*.img.gz' \) -exec ls -lh {} \;
+          FOUND=0
+          while IFS= read -r f; do
+            FOUND=1
+            EXT="${f##*.}"; [ "$EXT" = "gz" ] && EXT="img.gz"; cp -a "$f" "$OUT/Itb-GDQ-${STAMP}-${DEVICE}.${EXT}"
+          done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' -o -name '*sysupgrade*.img.gz' \))
+          test "$FOUND" = "1"
+          ls -lh "$OUT"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Itb-GDQ-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          path: /workdir/artifacts/*
+          if-no-files-found: error
+          retention-days: 30
+
+
+  release:
+    name: Create GitHub Release
+    permissions:
+      contents: write
+    needs: [prepare, build]
+    if: always() && needs.build.result != 'cancelled'
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all firmware artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Itb-GDQ-*-${{ github.run_number }}
+          path: artifacts
+          merge-multiple: true
+
+      - name: Verify artifact count
+        id: meta
+        shell: bash
+        env:
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
+        run: |
+          set -eux
+          EXPECTED="$(python3 -c 'import json,os; print(len(json.loads(os.environ["MATRIX"])["device"]))')"
+          COUNT="$(find artifacts -type f | wc -l)"
+          ls -lh artifacts
+          echo "expected=$EXPECTED count=$COUNT"
+          if [ "$COUNT" = "0" ]; then
+            echo "::error::没有任何固件产物，不发布 Release"
+            exit 1
+          fi
+          if [ "$COUNT" != "$EXPECTED" ]; then
+            echo "::warning::固件数量不完整：期望 $EXPECTED 个，实际 $COUNT 个，缺失机型本次不发布，其余正常发布"
+          fi
+          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
+          DATE="20${STAMP}"
+          echo "date=$DATE" >> "$GITHUB_OUTPUT"
+          echo "tag=itb-firmware-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Itb-GDQ Lede+6.12.93-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          body: |
+            ## 固件信息
+            - 设备：MTK798X
+            - 版本：24.10.5
+            - 内核：6.12.93
+            - LuCI：openwrt-24.10
+
+            ## 默认设置
+            - LAN 地址：192.168.6.1
+            - 登录密码：password
+            - WiFi 名称：OpenWrt_2.4G / OpenWrt_5G
+            - WiFi 密码：password
+
+            ## 包含插件
+            - PassWall
+            - OpenClash
+            - frpc
+            - UU 加速器
+            - SmartDNS
+            - 文件管理
+            - 网络唤醒
+            - 定时重启
+            - AirConnect
+            - TTYD
+            - Argon
+
+            附件：固件文件
+          files: artifacts/*
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
