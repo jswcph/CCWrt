@@ -4,10 +4,18 @@
 # 每脚本独立标记，避免首开机先跑的脚本写标记后跳过后面的预置。
 PRESET_MARK="/etc/config/.frp-gdq-preset-done-98-turboacc"
 [ -f "$PRESET_MARK" ] && exit 0
+# Airoha 光猫 (XG-040G-MD/MF、HG5382A) 没有 TurboACC
+# (airoha target 无 router feature, 默认包不带 luci-app-turboacc),
+# 直接跳过, 不写一份没人读的 /etc/config/turboacc。
+case "$(cat /tmp/sysinfo/board_name 2>/dev/null)" in
+    nokia,xg-040g-md-ubi|nokia,xg-040g-mf-ubi|fiberhome,hg5382a)
+        touch "$PRESET_MARK"; exit 0 ;;
+esac
 # TurboACC 出厂预置：硬件流量卸载 + 全锥形 NAT + BBR，
 # 客户不用进页面勾选（LuCI 保存应用不触发服务重启，勾了也不生效）。
-# 注意：文件名必须排在 turboacc 包自带 uci-defaults 之后（zzz-），
-# 否则 /etc/config/turboacc 还不存在，预置会被跳过/覆盖。
+# 注意：本脚本排序在 turboacc 包自带 uci-defaults 之前，
+# /etc/config/turboacc 可能还不存在，不能用 -f 判断跳过；
+# uci set 会自动建文件和段。
 uci -q set turboacc.config='turboacc'
 	uci -q set turboacc.config.fastpath='flow_offloading'
 	uci -q set turboacc.config.fastpath_fo_hw='1'
