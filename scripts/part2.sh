@@ -120,20 +120,20 @@ fi
 # DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
 # REVISION 由源码 getver 在构建时生成，.config 改不到它，
 # 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 Frp-GDQ-<构建日期 YYMMDD>。
+# ID / REVISION / DESCRIPTION 改写成 CCwrt-new-<构建日期 YYMMDD>。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
 mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
 {
   echo '#!/bin/sh'
-  echo '# Frp-GDQ 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='Frp-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo '# CCwrt-new 版本显示改写：首启执行一次'
+  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCwrt-new-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='Frp-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCwrt-new-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo 'exit 0'
-} > "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-echo ">>> 版本显示改写脚本已生成（Frp-GDQ-${BUILD_YYMMDD}）"
+} > "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-new-version"
+chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-new-version"
+echo ">>> 版本显示改写脚本已生成（CCwrt-new-${BUILD_YYMMDD}）"
 
 
 #=================================================
@@ -222,7 +222,7 @@ echo ">>> 设备配置关掉的软件包确认均未选上"
 
 # ---- 4a2. 目标符号存活校验 ----
 # 设备配置里的 CONFIG_TARGET_*（板/子目标/设备）若被 defconfig 丢弃，
-# 说明老树里根本没有这台设备（part1 注入没生效、或上游压根不存在，
+# 说明树里根本没有这台设备（part1 注入没生效、或上游压根不存在，
 # 如 Airoha 三台），4a 的软件包校验发现不了这类问题——符号不在
 # CONFIG_PACKAGE_* 里。这里逐个核对：设备配置写了 =y 的每个
 # CONFIG_TARGET_* 符号，最终 .config 里必须仍是 =y，缺一个就报错。
@@ -252,26 +252,27 @@ while read -r sym; do
   fi
 done < "${TARGET_SYMS}"
 if [ -n "${TARGET_MISSING}" ]; then
-  echo "ERROR: 以下目标符号在 defconfig 后丢失（老树缺少该设备支持，检查 part1 的设备注入是否生效）："
+  echo "ERROR: 以下目标符号在 defconfig 后丢失（树缺少该设备支持，检查 part1 的设备注入是否生效）："
   for s in ${TARGET_MISSING}; do echo "  - ${s}"; done
   exit 1
 fi
 echo ">>> 目标板/子目标/设备符号全部存活"
 
 # ---- 4b. 固定校验 ----
-# 内核版本：轻量底子必须是 6.12
-if ! grep -qx 'CONFIG_LINUX_6_12=y' "${FINAL_CONFIG}"; then
-  echo "ERROR: 最终内核不是 6.12（轻量底子漂移）"
+# 内核版本：最新树 mediatek 内核必须是 6.18（2026-12-14 核对 KERNEL_PATCHVER:=6.18）
+if ! grep -qx 'CONFIG_LINUX_6_18=y' "${FINAL_CONFIG}"; then
+  echo "ERROR: 最终内核不是 6.18（最新树内核漂移，检查 part2 校验是否需更新）"
+  grep -E '^CONFIG_LINUX_[0-9_]+=y' "${FINAL_CONFIG}" || true
   exit 1
 fi
-echo ">>> 内核 6.12 已确认"
+echo ">>> 内核 6.18 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="Frp-GDQ"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 Frp-GDQ（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCwrt-new"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCwrt-new（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 Frp-GDQ 已确认"
+echo ">>> 固件版本名 CCwrt-new 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）

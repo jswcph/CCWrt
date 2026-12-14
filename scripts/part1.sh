@@ -1,10 +1,10 @@
 #!/bin/bash
 #=================================================
 # part1.sh（Lede-lite 轻量线）
-# 准备编译环境 + 拉取钉住版本的 LEDE 源码 + 规范 Feeds + 工具链更新
+# 准备编译环境 + 拉取最新 LEDE 源码 + 规范 Feeds + 工具链更新
 #
 # 底子（已实测，MemTotal 239100 kB / 256MB 可用约 107M）：
-#   LEDE 19ee13283（2026-06-28 快照）+ luci feed openwrt-24.10 + 内核 6.12.93
+#   LEDE 最新 master（2026-12-11 核对：4c99a1b）+ luci feed openwrt-25.12 + 内核 6.18
 # 插件选择与设备支持来自 Mt7981-Lede main；插件版本一律拉最新，不钉版。
 # 
 #=================================================
@@ -12,7 +12,7 @@ set -eo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/coolsnowwolf/lede}"
 REPO_BRANCH="${REPO_BRANCH:-master}"
-LEDE_COMMIT="${LEDE_COMMIT:-19ee132838ed55d1fbf32fdc59437b2df7def708}"
+LEDE_COMMIT="${LEDE_COMMIT:-}"  # 空 = 最新 master；填哈希可钉版
 # Go 工具链更新：树内 golang 从 coolsnowwolf/packages 的这个提交取
 #（已核对：该提交的 lang/golang 是 Go 1.27.4；最新版 sing-box 的
 # go.mod 要求新 Go，2026-06 时代的 packages feed 只有 1.26.4，编不过）。
@@ -34,7 +34,7 @@ PATCHES_DIR="${PATCHES_DIR:-${SCRIPT_DIR}/../patches}"
 echo "==============================================="
 echo "      Lede-lite Build Environment"
 echo "==============================================="
-echo ">>> LEDE 源码: ${REPO_URL} @ ${LEDE_COMMIT}"
+echo ">>> LEDE 源码: ${REPO_URL} @ ${LEDE_COMMIT:-最新 master}"
 echo ">>> 插件 feed: 最新（passwall / passwall_packages / openclash，不钉版）"
 echo ">>> 树内 Go 覆盖: ${GOLANG_OVERRIDE_REPO} @ ${GOLANG_OVERRIDE_COMMIT}"
 echo ">>> 编译设备: ${DEVICE:-未指定}"
@@ -137,7 +137,7 @@ go version
 echo ">>> 宿主机 Go 环境就绪"
 
 #=================================================
-# [3/8] 拉取 LEDE 源码（钉住提交，保证轻量底子不漂移）
+# [3/8] 拉取 LEDE 源码（默认最新 master；LEDE_COMMIT 填哈希可钉版）
 #=================================================
 
 echo "==== [3/8] 拉取源码: ${REPO_URL} ===="
@@ -178,7 +178,7 @@ echo "==== [4/8] 设备专属分区补丁检查: ${DEVICE:-未指定} ===="
 
 #-------------------------------------------------
 # 设备支持注入（移植自 Mt7981-Lede main 的 part1.sh）
-# 老树 19ee13283 没有这几台设备的定义/DTS，按 main 的机制注入：
+# 最新树仍没有这几台设备的定义/DTS（X30E/X30E Pro/X60-107m/EW-6000GX Pro/XR30-itb），按 main 的机制注入：
 # 复制 patches/ 里的 DTS/DTSI、往 filogic.mk 追加镜像定义、
 # 按锚点修改 02_network 与 11_fix_wifi_mac（锚点计数断言保留，
 # 漂移会在这里直接报错）。路径 ${GITHUB_WORKSPACE}/patches
@@ -243,31 +243,45 @@ replacement = """define Device/cmcc_rax3000me-nand
 endef
 TARGET_DEVICES += cmcc_rax3000me-nand"""
 
-# Lede-lite 适配：钉住的老树（19ee13283）里根本没有 cmcc_rax3000me-nand
-# 的设备定义（新版 master 才有），main 的正则替换无从下手。
-# 改为：定义不存在时，把 main 的替换文本（即完整的 FIT + UBI 定义）
-# 原样追加到 filogic.mk 末尾；已存在则跳过，保证可重复执行。
-if "define Device/cmcc_rax3000me-nand" in content:
-    print("cmcc_rax3000me-nand 定义已存在，跳过追加")
-else:
+# CCwrt-new 适配：最新树已有 cmcc_rax3000me-nand 定义，但上游是
+# NMBM + sysupgrade.bin 链路（带 nousb overlay），与我们的 FIT U-Boot
+# 不匹配。定义不存在则追加；已存在但不是 itb 配方则整体替换；
+# 已是 itb 则跳过。绝不能因"定义已存在"就放行 bin 定义配 FIT DTS。
+import re
+pattern = re.compile(r"^define Device/cmcc_rax3000me-nand\n.*?^endef$", re.MULTILINE | re.DOTALL)
+match = pattern.search(content)
+if not match:
     if not content.endswith("\n"):
         content += "\n"
     content += "\n" + replacement + "\n"
     path.write_text(content)
-    print("已追加 cmcc_rax3000me-nand 镜像定义（FIT + UBI sysupgrade.itb，移植自 main）")
+    print("已追加 cmcc_rax3000me-nand 镜像定义（FIT + UBI sysupgrade.itb）")
+elif "IMAGE/sysupgrade.itb :=" in match.group(0):
+    print("cmcc_rax3000me-nand 已是 FIT + UBI 定义，跳过替换")
+else:
+    # replacement 末尾带 TARGET_DEVICES 行，替换时去掉（原文件已有该行）
+    repl = replacement.rsplit("\nTARGET_DEVICES +=", 1)[0]
+    content = content[:match.start()] + repl + content[match.end():]
+    path.write_text(content)
+    print("已替换上游 cmcc_rax3000me-nand bin 定义为 FIT + UBI sysupgrade.itb")
+check = pattern.search(path.read_text())
+if not check or "IMAGE/sysupgrade.itb :=" not in check.group(0) or "sysupgrade.bin" in check.group(0):
+    print("ERROR: cmcc_rax3000me-nand 定义校验失败（不是 itb 配方）")
+    sys.exit(1)
 PY
 
   echo ">>> 检查补丁后的设备定义"
   grep -A28 -B1 'define Device/cmcc_rax3000me-nand' "${IMAGE_MK}"
 
-  grep -q '^  IMAGES := sysupgrade.itb$' "${IMAGE_MK}" || {
-    echo "ERROR: FIT + UBI .itb 补丁校验失败"
-    exit 1
-  }
-  grep -q '^  IMAGE/sysupgrade.itb := append-kernel' "${IMAGE_MK}" || {
-    echo "ERROR: sysupgrade.itb 生成规则缺失"
-    exit 1
-  }
+  # 校验只看本机型定义块（全文件 grep 会被其他机型的 itb 行误放行）
+  python3 - "${IMAGE_MK}" <<'PY'
+import pathlib, re, sys
+content = pathlib.Path(sys.argv[1]).read_text()
+m = re.search(r"^define Device/cmcc_rax3000me-nand\n.*?^endef$", content, re.MULTILINE | re.DOTALL)
+if not m or "IMAGES := sysupgrade.itb" not in m.group(0) or "IMAGE/sysupgrade.itb := append-kernel" not in m.group(0):
+    print("ERROR: cmcc_rax3000me-nand FIT + UBI .itb 补丁校验失败")
+    sys.exit(1)
+PY
   echo ">>> CMCC RAX3000Me NAND FIT + UBI 补丁应用成功"
 fi
 
@@ -486,7 +500,7 @@ define Device/ruijie_rg-x30e
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 114688k
+  IMAGE_SIZE := 112640k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware
   IMAGES += factory.bin
@@ -593,7 +607,7 @@ define Device/ruijie_rg-x30e-pro
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 114688k
+  IMAGE_SIZE := 112640k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware
   IMAGES += factory.bin
@@ -862,8 +876,8 @@ if [ "${DEVICE:-}" = "tenda_be12-pro" ]; then
     echo "ERROR: 找不到 Filogic 镜像定义文件: ${TENDA_IMAGE_MK}"
     exit 1
   fi
-  # 回移植上游 tenda-mkdualimageheader（原厂 U-Boot 校验的 16 字节头：
-  # "God1" 魔数 + 4 字节零 + gzip 尾部 CRC32/长度）。钉的老树没有此函数。
+  # tenda-mkdualimageheader：最新树上游已有此函数（2026-12-14 核对），
+  # 下面保留缺失时回移植的兜底（原厂 U-Boot 校验的 16 字节头）。
   if ! grep -q 'define Build/tenda-mkdualimageheader' "${TENDA_IMAGE_MK}"; then
     cat >> "${TENDA_IMAGE_MK}" <<'TENDA_BUILD_EOF'
 
@@ -900,7 +914,7 @@ endef
 TARGET_DEVICES += tenda_be12-pro
 TENDA_DEVICE_EOF
   fi
-  echo ">>> Tenda BE12 Pro DTS 与镜像定义已准备"
+  echo ">>> Tenda BE12 Pro DTS 与镜像定义已准备（最新树上游已有定义/DTS，注入自动跳过）"
 fi
 
 case "${DEVICE:-}" in
@@ -1029,10 +1043,10 @@ managed = {
     "openclash": "https://github.com/vernesong/OpenClash",
 }
 
-# luci feed 必须切到 openwrt-24.10 分支：19ee13283 的 feeds.conf.default 里
-# 生效的是 ;openwrt-25.12，;openwrt-24.10 那行是注释掉的备选。
-# 轻量底子的 LuCI 就是 24.10 分支，Argon 2.4.3 也在这个分支里。
-LUCI_LINE = "src-git luci https://github.com/coolsnowwolf/luci.git;openwrt-24.10"
+# luci feed 切到 openwrt-25.12 分支：与最新 LEDE 树配套
+#（25.12 默认 apk 包管理，24.10 LuCI 与新树不匹配）。
+# Argon 2.4.3-r20250722 在 25.12 分支同样存在（2026-12-14 核对）。
+LUCI_LINE = "src-git luci https://github.com/coolsnowwolf/luci.git;openwrt-25.12"
 
 feed_line = re.compile(
     r"^\s*src-[\w-]+((?:\s+--\w+(?:=\S+)?)*)\s+(\w+)(?:\s+(\S.*))?$"
@@ -1081,7 +1095,7 @@ for line_number, line in enumerate(lines, 1):
     output.append(line)
 
 if not luci_written:
-    raise SystemExit("ERROR: feeds 文件里没找到任何 luci 行，无法切换到 openwrt-24.10 分支")
+    raise SystemExit("ERROR: feeds 文件里没找到任何 luci 行，无法切换到 openwrt-25.12 分支")
 
 for name, url in managed.items():
     output.append(f"src-git {name} {url}")
@@ -1112,7 +1126,7 @@ for name in managed:
 if "luci" not in check_seen:
     raise SystemExit("ERROR: 缺少 luci Feed")
 
-print(">>> Feed 名称无重复，luci 已切到 openwrt-24.10，三个自定义 Feed 均已配置")
+print(">>> Feed 名称无重复，luci 已切到 openwrt-25.12，三个自定义 Feed 均已配置")
 PY
 
 echo ">>> 生效的 Feed 配置文件: ${FEEDS_FILE}"
@@ -1195,7 +1209,7 @@ echo ">>> AirConnect 已注入 package/（airconnect + luci-app-airconnect）"
 ./scripts/feeds install -a
 
 # ---------- PassWall 去重：用官方 passwall feed 替换 luci feed 自带版 ----------
-# luci feed（openwrt-24.10）自带一份 luci-app-passwall，install -a 按
+# luci feed（openwrt-25.12）自带一份 luci-app-passwall，install -a 按
 # feeds.conf 顺序先装了 luci 的版本，官方 passwall feed 的被跳过——
 # lede-lite 试点 run #7 就死在 [8/8] 的来源校验上（6m50s）。
 # 处理与下面的 OpenClash 完全一致：撤掉 luci 的安装链接，强制从
@@ -1213,7 +1227,7 @@ grep -E '^PKG_VERSION' "${SRC_DIR}/package/feeds/passwall/luci-app-passwall/Make
 echo ">>> PassWall 已确认来自官方 passwall feed"
 
 # ---------- OpenClash 去重：用 vernesong 官方源替换 luci feed 自带旧版 ----------
-# luci feed（openwrt-24.10）自带 luci-app-openclash 0.46.137，
+# luci feed（openwrt-25.12）自带 luci-app-openclash 旧版，
 # vernesong 官方 feed 是最新版（核对时 0.48.002）。两个同名包不能并存：
 # install -a 时 luci feed 排在前面会先占位，这里把 luci feed 的安装
 # 链接撤掉，强制从 openclash feed 重新安装，并在下面校验版本来源。
@@ -1321,7 +1335,7 @@ if ! grep -q '^PKG_VERSION:=2.4.3' "${ARGON_MK}"; then
   echo "错误：luci feed 的 Argon 版本不是 2.4.3"
   exit 1
 fi
-echo ">>> Argon 2.4.3 已就位（luci feed openwrt-24.10 分支）"
+echo ">>> Argon 2.4.3 已就位（luci feed openwrt-25.12 分支）"
 
 # PassWall 本体
 if [ ! -e "${SRC_DIR}/package/feeds/passwall/luci-app-passwall" ]; then
@@ -1366,12 +1380,21 @@ echo ">>> part1.sh 完成"
 # 必须走 fit_do_upgrade，默认 nand_do_upgrade 写不进 fit 卷
 # （2026-12-12 RAX3000Me 实测刷不进去）。锚点找不到直接失败。
 PLATFORM_SH="${SRC_DIR}/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
+if [ ! -f "${PLATFORM_SH}" ]; then
+  echo "ERROR: 找不到 platform.sh，FIT 升级分支无法插入"
+  exit 1
+fi
 if [ -f "${PLATFORM_SH}" ]; then
   python3 - "${PLATFORM_SH}" <<'PYEOF'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
 boards = ["cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30-itb"]
-missing = [b for b in boards if b not in s]
+# 精确匹配 board 名：子串匹配会被 cmcc,rax3000me-emmc 误命中，
+# 导致 rax3000me 的 FIT 分支被误判已存在而跳过（最新树实测）。
+import re
+def has_board(text, b):
+    return re.search(r"(?<![A-Za-z0-9_,-])" + re.escape(b) + r"(?![A-Za-z0-9_-])", text) is not None
+missing = [b for b in boards if not has_board(s, b)]
 if missing:
     anchor = "\t*)\n\t\tnand_do_upgrade \"$1\"\n\t\t;;\n\tesac"
     if anchor not in s:
@@ -1381,7 +1404,7 @@ if missing:
     s = s.replace(anchor, case + anchor, 1)
     p.write_text(s)
 for b in boards:
-    if b not in p.read_text():
+    if not has_board(p.read_text(), b):
         print(f"ERROR: platform.sh 缺 {b} 分支")
         sys.exit(1)
 print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
