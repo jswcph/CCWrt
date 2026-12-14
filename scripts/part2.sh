@@ -1,6 +1,6 @@
 #!/bin/bash
 #=================================================
-# part2.sh（Lede-lite 轻量线）
+# part2.sh（CCWrt-Empty-Bin 空固件线）
 # 拼接设备配置 + 复制自定义文件 + 生成 .config + 硬性校验
 #
 # 校验原则：base.config 里要求编入的每个软件包，defconfig 之后必须
@@ -23,7 +23,7 @@ DEVICE_CONFIG="${BASE_DIR}/config/devices/${DEVICE}.config"
 BASE_CONFIG="${BASE_DIR}/config/base.config"
 
 echo "==============================================="
-echo "      Lede-lite part2"
+echo "      CCWrt-Empty-Bin part2"
 echo "==============================================="
 echo ">>> 工作目录: ${BASE_DIR}"
 echo ">>> 源码目录: ${SRC_DIR}"
@@ -93,24 +93,12 @@ if [ -d "${BASE_DIR}/files" ]; then
   rm -rf "${SRC_DIR}/files"
   cp -a "${BASE_DIR}/files" "${SRC_DIR}/files"
   # 网页上传会丢可执行位：init.d/uci-defaults 脚本必须 +x，
-  # 否则 frpc-gate 等永不运行（2026-12-11 实测：Permission denied）
+  # 否则永不运行（2026-12-11 实测：Permission denied）
   chmod +x "${SRC_DIR}/files/etc/init.d/"* 2>/dev/null || true
   chmod +x "${SRC_DIR}/files/etc/uci-defaults/"* 2>/dev/null || true
   echo ">>> 自定义 files 已复制到源码"
 else
   echo "ERROR: 找不到自定义 files 目录 ${BASE_DIR}/files"
-  exit 1
-fi
-
-# Mihomo 核心写回：part1 把编好的 clash_meta 放在源码根目录，
-# 这里在 files 覆盖之后再放回去（全机型一致，含 NX30 Pro）。
-if [ -f "${SRC_DIR}/clash_meta" ]; then
-  mkdir -p "${SRC_DIR}/files/etc/openclash/core"
-  cp "${SRC_DIR}/clash_meta" "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-  chmod 0755 "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-  echo ">>> Mihomo 核心已写回 files"
-else
-  echo "ERROR: 找不到 ${SRC_DIR}/clash_meta，part1 的 Mihomo 编译可能失败"
   exit 1
 fi
 
@@ -120,20 +108,20 @@ fi
 # DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
 # REVISION 由源码 getver 在构建时生成，.config 改不到它，
 # 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 CCWrt-GDQ-<构建日期 YYMMDD>。
+# ID / REVISION / DESCRIPTION 改写成 CCWrt-Empty-<构建日期 YYMMDD>。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
 mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
 {
   echo '#!/bin/sh'
-  echo '# CCWrt-GDQ 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo '# CCWrt-Empty 版本显示改写：首启执行一次'
+  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-Empty-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-Empty-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo 'exit 0'
 } > "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
 chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-echo ">>> 版本显示改写脚本已生成（CCWrt-GDQ-${BUILD_YYMMDD}）"
+echo ">>> 版本显示改写脚本已生成（CCWrt-Empty-${BUILD_YYMMDD}）"
 
 
 #=================================================
@@ -161,8 +149,8 @@ FINAL_CONFIG="${SRC_DIR}/.config"
 #   最终意图 =y           → .config 里必须恰好是 =y
 #   最终意图 = 关、且最后一次指令来自「设备配置」
 #                         → .config 里必须不是 =y
-# base.config 里自己的禁用行不做反向校验：有些组件（如 chinadns-ng）
-# 是 PassWall 的硬依赖，会被依赖关系重新选上，main 的禁用块里这类
+# base.config 里自己的禁用行不做反向校验：有些组件是其他包的
+# 硬依赖，会被依赖关系重新选上，main 的禁用块里这类
 # 历史行不少，逐行反查只会误报；真正要防的漂移由 4c 的黑名单兜底。
 EFFECTIVE="$(mktemp)"
 trap 'rm -f "${EFFECTIVE}"' EXIT
@@ -267,11 +255,11 @@ fi
 echo ">>> 内核 6.12 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-GDQ"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCWrt-GDQ（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Empty"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-Empty（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCWrt-GDQ 已确认"
+echo ">>> 固件版本名 CCWrt-Empty 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
@@ -281,17 +269,7 @@ if ! grep -qx 'CONFIG_PACKAGE_kmod-zram=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> ZRAM 已确认"
 
-# PassWall 启用时，sing-box 内核必须真的在（PassWall 的唯一内核）。
-# 其余内核组件在下方黑名单里反向校验，防被 feed 默认/依赖偷偷带回。
-if grep -qx 'CONFIG_PACKAGE_luci-app-passwall=y' "${FINAL_CONFIG}"; then
-  if ! grep -qx 'CONFIG_PACKAGE_sing-box=y' "${FINAL_CONFIG}"; then
-    echo "ERROR: PassWall 已启用，但 sing-box 没有被选上"
-    exit 1
-  fi
-  echo ">>> PassWall + sing-box 已确认（唯一内核）"
-fi
-
-# dnsmasq-full：OpenClash / PassWall 的 DNS 基础。
+# dnsmasq-full：DHCP/DNS 基础。
 # 单独点名校验一次——这个符号就是当年被 NX30 Pro 设备配置
 # 一行「is not set」静默关掉、导致过故障的那个。
 if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
@@ -301,9 +279,20 @@ fi
 echo ">>> dnsmasq-full 已确认"
 
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
-# 2026-12-08 用户点名启用 luci-app-wol 与独立 SmartDNS，已移出黑名单；
-# PassWall 除 SingBox 外的 INCLUDE 组件全在黑名单里，与独立包无关。
+# 空固件已删除的插件本体全在黑名单里，防 LEDE 默认包/依赖偷偷带回。
 UNWANTED="
+CONFIG_PACKAGE_luci-app-passwall
+CONFIG_PACKAGE_sing-box
+CONFIG_PACKAGE_luci-app-openclash
+CONFIG_PACKAGE_smartdns
+CONFIG_PACKAGE_luci-app-smartdns
+CONFIG_PACKAGE_uugamebooster
+CONFIG_PACKAGE_luci-app-uugamebooster
+CONFIG_PACKAGE_frpc
+CONFIG_PACKAGE_luci-app-frpc
+CONFIG_PACKAGE_luci-app-wol
+CONFIG_PACKAGE_airconnect
+CONFIG_PACKAGE_luci-app-airconnect
 CONFIG_PACKAGE_luci-app-ssr-plus
 CONFIG_PACKAGE_luci-app-vlmcsd
 CONFIG_PACKAGE_luci-app-filetransfer
@@ -311,25 +300,6 @@ CONFIG_PACKAGE_luci-app-nlbwmon
 CONFIG_PACKAGE_vsftpd
 CONFIG_PACKAGE_luci-app-accesscontrol
 CONFIG_PACKAGE_luci-theme-design
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Client
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Server
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Server
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Client
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_ShadowsocksR_Libev_Server
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Trojan_Plus
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Hysteria
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_NaiveProxy
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_tuic_client
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadow_TLS
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Simple_Obfs
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Plugin
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray_Plugin
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_V2ray_Geodata
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Geoview
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Haproxy
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_SmartDNS
-CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray
 CONFIG_PACKAGE_xray-core
 CONFIG_PACKAGE_trojan-plus
 CONFIG_PACKAGE_haproxy
@@ -364,7 +334,7 @@ echo ">>> 黑名单软件包确认均未出现"
 
 echo "==== [5/5] part2 完成 ===="
 grep -E '^CONFIG_TARGET.*DEVICE.*=y' "${FINAL_CONFIG}" || true
-grep -E 'CONFIG_PACKAGE_(luci-app-passwall|luci-app-openclash|luci-theme-argon|luci-app-package-manager|airconnect|zram-swap)=y' "${FINAL_CONFIG}" || true
+grep -E 'CONFIG_PACKAGE_(luci-theme-argon|luci-app-package-manager|zram-swap)=y' "${FINAL_CONFIG}" || true
 
 echo "==============================================="
 echo "       part2.sh 执行完毕"
