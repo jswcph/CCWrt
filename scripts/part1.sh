@@ -868,12 +868,39 @@ if [ "${DEVICE:-}" = "tenda_be12-pro" ]; then
     echo "ERROR: 找不到 Filogic 镜像定义文件: ${TENDA_IMAGE_MK}"
     exit 1
   fi
+  # 回移植上游 tenda-mkdualimageheader（原厂 U-Boot 校验的 16 字节头：
+  # "God1" 魔数 + 4 字节零 + gzip 尾部 CRC32/长度）。钉的老树没有此函数。
   if ! grep -q 'define Build/tenda-mkdualimageheader' "${TENDA_IMAGE_MK}"; then
-    echo "ERROR: 当前源码缺少 tenda-mkdualimageheader 镜像处理函数"
-    exit 1
+    cat >> "${TENDA_IMAGE_MK}" <<'TENDA_BUILD_EOF'
+
+define Build/tenda-mkdualimageheader
+	printf '%b' "\x47\x6f\x64\x31\x00\x00\x00\x00" >"$@.new"
+	gzip -c "$@" | tail -c8 >>"$@.new"
+	cat "$@" >>"$@.new"
+	mv "$@.new" "$@"
+endef
+TENDA_BUILD_EOF
+    echo ">>> 已回移植 tenda-mkdualimageheader"
   fi
 
   install -D -m 0644 "${TENDA_DTS_SRC}" "${TENDA_DTS_DST}"
+  # Itb-GDQ: Ai-Uboot itb-104m 合并布局 —— kernel+ubi+CFG+MISC2 合并为
+  # ubi@0x780000 104MiB，裸 NAND 去 nmbm/bmt。锚点缺失直接失败。
+  python3 - "${TENDA_DTS_DST}" <<'TENDA_DTS_PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1]); t = p.read_text()
+for pat in [r'\t+mediatek,nmbm;\n', r'\t+mediatek,bmt-max-ratio = <1>;\n', r'\t+mediatek,bmt-max-reserved-blocks = <64>;\n']:
+    t, n = re.subn(pat, '', t)
+    if not n: sys.exit(f"ERROR: BE12 DTS 锚点缺失 {pat}")
+# 删 kernel/CFG/MISC2 分区块，ubi 改合并布局
+for lbl in ['kernel', 'CFG', 'MISC2']:
+    t, n = re.subn(r'\n\t+partition@[0-9a-f]+ \{\n\t+label = "' + lbl + r'";[^}]*\};\n', '\n', t)
+    if not n: sys.exit(f"ERROR: BE12 DTS 无 {lbl} 分区")
+t, n = re.subn(r'partition@d80000 \{\n(\t+)label = "ubi";\n\t+reg = <0xd80000 0x5a00000>;',
+               r'partition@780000 {\n\1label = "ubi";\n\1reg = <0x780000 0x6800000>;', t)
+if not n: sys.exit("ERROR: BE12 DTS ubi 分区锚点缺失")
+p.write_text(t); print(">>> BE12 DTS 已改 itb-104m 合并布局")
+TENDA_DTS_PY
 
   if ! grep -q 'define Device/tenda_be12-pro' "${TENDA_IMAGE_MK}"; then
     cat >> "${TENDA_IMAGE_MK}" <<'TENDA_DEVICE_EOF'
@@ -982,11 +1009,11 @@ esac
 
 #=================================================
 # Itb-GDQ：全部 NAND 机型转 FIT(.itb)
-# eMMC（GPT，无 itb 概念）与 BE12（双头镜像/MT7987）不走这里。
+# eMMC（GPT，无 itb 概念）不走这里。BE12 为 NAND itb-104m，走转换器。
 # 转换失败直接 exit 1，禁止静默出 bin（见 scripts/itb-convert.py）。
 #=================================================
 case "${DEVICE:-}" in
-  cmcc_rax3000m-emmc|cmcc_xr30-emmc|tenda_be12-pro)
+  cmcc_rax3000m-emmc|cmcc_xr30-emmc)
     echo ">>> ${DEVICE} 非 NAND itb 机型，保留原镜像格式" ;;
   "")
     echo "ERROR: DEVICE 未指定"; exit 1 ;;
@@ -1378,7 +1405,7 @@ if [ -f "${PLATFORM_SH}" ]; then
   python3 - "${PLATFORM_SH}" <<'PYEOF'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
-boards = ["abt,asr3000","cmcc,rax3000me","cmcc,rax3000m-nand","cmcc,xr30","cudy,tr3000","h3c,magic-nx30-pro","jcg,q30-pro","netcore,n60","netcore,n60-pro","nokia,ea0326gmp","qihoo,360t7","ruijie,ew-6000gx-pro-107m","ruijie,rg-x30e","ruijie,rg-x30e-pro","ruijie,rg-x60-107m","ruijie,rg-x60-pro","xiaomi,mi-router-ax3000t","xiaomi,mi-router-wr30u","xiaomi,redmi-router-ax6000"]
+boards = ["abt,asr3000","cmcc,rax3000me","cmcc,rax3000m-nand","cmcc,xr30","cudy,tr3000","h3c,magic-nx30-pro","jcg,q30-pro","netcore,n60","netcore,n60-pro","nokia,ea0326gmp","qihoo,360t7","ruijie,ew-6000gx-pro-107m","ruijie,rg-x30e","ruijie,rg-x30e-pro","ruijie,rg-x60-107m","ruijie,rg-x60-pro","xiaomi,mi-router-ax3000t","xiaomi,mi-router-wr30u","xiaomi,redmi-router-ax6000","tenda,be12-pro"]
 import os
 bf = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(sys.argv[1]))))), ".itb-board")
 # 上行路径推导不可靠时以转换器写出的 board 为准（存在才并入）

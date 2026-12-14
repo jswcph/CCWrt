@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Itb-GDQ: 把当前 DEVICE 的 filogic.mk 定义转换为 FIT(sysupgrade.itb) 配方，
-# 并把其 DTS 的 nmbm 改为裸 NAND ubi。仅 NAND 机型调用（eMMC/BE12 不走这里）。
+# 并把其 DTS 的 nmbm 改为裸 NAND ubi。仅 NAND 机型调用（eMMC 不走这里）。
 # 原则：锚点/定义/DTS 任一找不到直接失败，绝不静默跳过（Frp-GDQ 教训）。
 import pathlib, re, sys
 
@@ -39,6 +39,7 @@ UBI = {
     "xiaomi_mi-router-ax3000t": 114688,  # itb-112m
     "xiaomi_mi-router-wr30u": 114688,    # 112MiB
     "xiaomi_redmi-router-ax6000": 112640,# 110MiB
+    "tenda_be12-pro": 106496,           # 104MiB itb-104m 合并布局
 }
 CAP = {d: u - 2048 for d, u in UBI.items()}
 CAP["ruijie_rg-x30e"] = CAP["ruijie_rg-x30e-pro"] = 112640  # 110MiB，用户定版
@@ -100,6 +101,7 @@ for f in files:
     # spi-nand 去 nmbm（FIT U-Boot 裸 NAND，内核开 NMBM 会映射不一致 panic）
     t = t.replace('"mediatek,nmbm", ', "").replace(', "mediatek,nmbm"', "")
     t = re.sub(r'compatible\s*=\s*"mediatek,nmbm";\n', "", t)
+    t = re.sub(r'\n\s*mediatek,nmbm;', "", t)
     if f == dts:
         # 锚定行首：注释里也有 compatible = "linux,ubi" 字样，不能命中
         cm = re.search(r'^\s*compatible\s*=\s*"([^"]+)"', t, re.M)
