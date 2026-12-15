@@ -278,6 +278,16 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
+# fitblk：itb 机型系统内升级靠它释放 /dev/fit0，缺了删 fit 卷可能 EBUSY。
+case "${DEVICE:-}" in
+  cmcc_rax3000me-nand|cmcc_rax3000m-nand)
+    if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
+      echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
+      exit 1
+    fi
+    echo ">>> fitblk 已确认（${DEVICE}）" ;;
+esac
+
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
 # 空固件已删除的插件本体全在黑名单里，防 LEDE 默认包/依赖偷偷带回。
 UNWANTED="
