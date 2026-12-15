@@ -1,4 +1,4 @@
-name: Build CCwrt-new
+name: Build CCwrt-New
 
 on:
   workflow_dispatch:
@@ -204,16 +204,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/CCwrt-GDQ-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCwrt-New-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-new-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCwrt-GDQ-${{ steps.meta.outputs.date }}-${{ env.DEVICE }}-${{ github.run_number }}
+          name: CCwrt-New-${{ steps.meta.outputs.date }}-${{ env.DEVICE }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -230,7 +230,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: CCwrt-GDQ-*-${{ github.run_number }}
+          pattern: CCwrt-New-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -255,40 +255,19 @@ jobs:
           STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-new-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: CCwrt-GDQ-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCwrt-New-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
-            ## 固件信息
-            - 设备：MTK798X / Airoha AN7581·AN7583 光猫九台（XG-040G-MD/MF/TF、HG5382A、HG5585F-CT/CU、HM2004-DU、ZN515/ZN504XG-D，itb）
-            - 固件：CCwrt-GDQ（LuCI 25.12）
             - 内核：6.18
             - LuCI：openwrt-25.12
-
-            ## 默认设置
-            - LAN 地址：192.168.6.1
-            - 登录密码：password
-            - WiFi 名称：OpenWrt_2.4G / OpenWrt_5G
-            - WiFi 密码：password
-
-            ## 包含插件
-            - PassWall
-            - OpenClash
-            - frpc
-            - UU 加速器
-            - SmartDNS
-            - 文件管理
-            - 网络唤醒
-            - 定时重启
-            - AirConnect
-            - TTYD
-            - Argon
-
-            附件：固件文件
+            - 插件：PassWall、OpenClash、SmartDNS、UU 加速器、frpc、网络唤醒、AirConnect、TurboACC、文件管理、定时重启、TTYD、Argon
+            - LAN：192.168.6.1，登录密码 password
+            - WiFi：OpenWrt_2.4G / OpenWrt_5G，密码 password
           files: artifacts/*
           fail_on_unmatched_files: true
         env:
