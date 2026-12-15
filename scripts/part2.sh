@@ -115,25 +115,70 @@ else
 fi
 
 #=================================================
-# 版本显示改写脚本（首启执行一次）
+# 版本显示写死进固件（构建时，不再用首启脚本）
 # LuCI 页脚显示的是 /etc/openwrt_release 里的
-# DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
-# REVISION 由源码 getver 在构建时生成，.config 改不到它，
-# 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 CCWrt-GDQ-<构建日期 YYMMDD>。
+# DISTRIB_ID + DISTRIB_REVISION。旧做法生成首启 uci-defaults
+# 脚本改写它，但 uci-defaults 首启后被删、overlay 留 whiteout，
+# 保留配置升级时同名新脚本被遮蔽永不执行，日期就丢了
+#（2026-12-16 XR30 保留配置升级实测）。
+# 改法：构建时直接改 base-files 的 openwrt_release 模板，
+# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-GDQ-<构建日期 YYMMDD>；
+# RELEASE(%V) / TARGET(%S) / ARCH(%A) / TAINTS(%t) 占位符原样保留，
+# 仍由构建系统按机型填（include/version.mk 的 VERSION_SED_SCRIPT）。
+# /etc/openwrt_release 不在 conffiles / keep.d 里，保留配置与
+# 不保留配置升级都以新固件 squashfs 里的为准，同日重编也一样。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
-mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
-{
-  echo '#!/bin/sh'
-  echo '# CCWrt-GDQ 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-GDQ-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
-  echo 'exit 0'
-} > "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-echo ">>> 版本显示改写脚本已生成（CCWrt-GDQ-${BUILD_YYMMDD}）"
+case "${BUILD_YYMMDD}" in
+  [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+  *) echo "ERROR: 构建日期异常: ${BUILD_YYMMDD}"; exit 1 ;;
+esac
+VERSION_NAME="CCWrt-GDQ-${BUILD_YYMMDD}"
+RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/etc/openwrt_release"
+if [ ! -f "${RELEASE_TEMPLATE}" ]; then
+  echo "ERROR: 找不到 ${RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
+  exit 1
+fi
+# 上游模板必须还是预期形状，否则宁可停编也不静默写错
+for _expected in \
+  "DISTRIB_ID='%D'" \
+  "DISTRIB_RELEASE='%V'" \
+  "DISTRIB_REVISION='%R'" \
+  "DISTRIB_TARGET='%S'" \
+  "DISTRIB_ARCH='%A'" \
+  "DISTRIB_DESCRIPTION='%D %V %C'" \
+  "DISTRIB_TAINTS='%t'"
+do
+  if ! grep -qxF "${_expected}" "${RELEASE_TEMPLATE}"; then
+    echo "ERROR: openwrt_release 模板缺少预期行: ${_expected}"
+    echo "上游模板可能已变更，检查 ${RELEASE_TEMPLATE} 后再改 part2"
+    exit 1
+  fi
+done
+sed -i \
+  -e "s|^DISTRIB_ID=.*|DISTRIB_ID='${VERSION_NAME}'|" \
+  -e "s|^DISTRIB_REVISION=.*|DISTRIB_REVISION=''|" \
+  -e "s|^DISTRIB_DESCRIPTION=.*|DISTRIB_DESCRIPTION='${VERSION_NAME}'|" \
+  "${RELEASE_TEMPLATE}"
+# 写死结果 + 每机型占位符原样保留，逐行核对
+for _expected in \
+  "DISTRIB_ID='${VERSION_NAME}'" \
+  "DISTRIB_RELEASE='%V'" \
+  "DISTRIB_REVISION=''" \
+  "DISTRIB_TARGET='%S'" \
+  "DISTRIB_ARCH='%A'" \
+  "DISTRIB_DESCRIPTION='${VERSION_NAME}'" \
+  "DISTRIB_TAINTS='%t'"
+do
+  if ! grep -qxF "${_expected}" "${RELEASE_TEMPLATE}"; then
+    echo "ERROR: 版本写死后模板缺少预期行: ${_expected}"
+    exit 1
+  fi
+done
+# 旧首启改写脚本不许再进固件（仓库 files 里若有残留也删掉）
+rm -f "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version" \
+      "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-gdq-version"
+echo ">>> 版本显示已写死进固件（${VERSION_NAME}）"
 
 
 #=================================================
