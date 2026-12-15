@@ -1,4 +1,4 @@
-name: Build CCWrt-GDQ-itb
+name: Build CCWrt
 
 on:
   workflow_dispatch:
