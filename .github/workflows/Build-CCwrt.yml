@@ -1,4 +1,4 @@
-name: Build CCwrt-New
+name: Build CCWrt
 
 on:
   workflow_dispatch:
