@@ -319,6 +319,16 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
+# fitblk：itb 机型系统内升级靠它释放 /dev/fit0，缺了删 fit 卷可能 EBUSY。
+case "${DEVICE:-}" in
+  cmcc_rax3000me-nand|cmcc_rax3000m-nand|nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|nokia_xg-040g-tf-ubi|fiberhome_hg5382a|fiberhome_hg5585f-ct|fiberhome_hg5585f-cu|h3c_hm2004-du|znxt_zn515xg-d|znxt_zn504xg-d)
+    if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
+      echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
+      exit 1
+    fi
+    echo ">>> fitblk 已确认（${DEVICE}）" ;;
+esac
+
 # Airoha 光猫 PON 包硬校验: 设备 config 已显式写 =y (4a 会查),
 # 这里再点名一次核心四件套, 防 DEVICE_PACKAGES/符号改名静默丢 PON
 if [ "${IS_AIROHA}" = "1" ]; then
