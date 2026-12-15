@@ -1,6 +1,6 @@
 #!/bin/bash
 #=================================================
-# part2.sh（CCWrt-Empty-Bin 空固件线）
+# part2.sh（CCWrt-Empty-itb-itb 空固件线）
 # 拼接设备配置 + 复制自定义文件 + 生成 .config + 硬性校验
 #
 # 校验原则：base.config 里要求编入的每个软件包，defconfig 之后必须
@@ -23,7 +23,7 @@ DEVICE_CONFIG="${BASE_DIR}/config/devices/${DEVICE}.config"
 BASE_CONFIG="${BASE_DIR}/config/base.config"
 
 echo "==============================================="
-echo "      CCWrt-Empty-Bin part2"
+echo "      CCWrt-Empty-itb-itb part2"
 echo "==============================================="
 echo ">>> 工作目录: ${BASE_DIR}"
 echo ">>> 源码目录: ${SRC_DIR}"
@@ -108,20 +108,20 @@ fi
 # DISTRIB_ID + DISTRIB_REVISION（现为 "LEDE R26.05.20"）。
 # REVISION 由源码 getver 在构建时生成，.config 改不到它，
 # 所以按博主 bleachwrt 的做法生成首启脚本：开机时把
-# ID / REVISION / DESCRIPTION 改写成 CCWrt-Empty-<构建日期 YYMMDD>。
+# ID / REVISION / DESCRIPTION 改写成 CCWrt-Empty-itb-<构建日期 YYMMDD>。
 #=================================================
 BUILD_YYMMDD="$(date +%y%m%d)"
 mkdir -p "${SRC_DIR}/files/etc/uci-defaults"
 {
   echo '#!/bin/sh'
   echo '# CCWrt-Empty 版本显示改写：首启执行一次'
-  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-Empty-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_ID=.*/DISTRIB_ID='CCWrt-Empty-itb-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo "sed -i \"s/^DISTRIB_REVISION=.*/DISTRIB_REVISION=''/\" /etc/openwrt_release"
-  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-Empty-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
+  echo "sed -i \"s/^DISTRIB_DESCRIPTION=.*/DISTRIB_DESCRIPTION='CCWrt-Empty-itb-${BUILD_YYMMDD}'/\" /etc/openwrt_release"
   echo 'exit 0'
 } > "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
 chmod +x "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version"
-echo ">>> 版本显示改写脚本已生成（CCWrt-Empty-${BUILD_YYMMDD}）"
+echo ">>> 版本显示改写脚本已生成（CCWrt-Empty-itb-${BUILD_YYMMDD}）"
 
 
 #=================================================
@@ -255,11 +255,11 @@ fi
 echo ">>> 内核 6.12 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Empty"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCWrt-Empty（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Empty-itb"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-Empty-itb（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCWrt-Empty 已确认"
+echo ">>> 固件版本名 CCWrt-Empty-itb 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
@@ -278,9 +278,11 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
-# fitblk：itb 机型系统内升级靠它释放 /dev/fit0，缺了删 fit 卷可能 EBUSY。
+# fitblk：itb 机型系统内升级靠它释放 /dev/fit0（eMMC 两台除外）。
+# 转换器给每台 NAND 机型加 DEVICE_PACKAGES += fitblk，这里硬校验存活。
 case "${DEVICE:-}" in
-  cmcc_rax3000me-nand|cmcc_rax3000m-nand)
+  cmcc_rax3000m-emmc|cmcc_xr30-emmc) ;;
+  *)
     if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
       echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
       exit 1

@@ -1,6 +1,6 @@
 #!/bin/bash
 #=================================================
-# part1.sh（CCWrt-Empty-Bin 空固件线）
+# part1.sh（CCWrt-Empty-itb 空固件线）
 # 准备编译环境 + 拉取钉住版本的 LEDE 源码 + 规范 Feeds
 #
 # 底子（已实测，MemTotal 239100 kB / 256MB 可用约 107M）：
@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHES_DIR="${PATCHES_DIR:-${SCRIPT_DIR}/../patches}"
 
 echo "==============================================="
-echo "      CCWrt-Empty-Bin Build Environment"
+echo "      CCWrt-Empty-itb Build Environment"
 echo "==============================================="
 echo ">>> LEDE 源码: ${REPO_URL} @ ${LEDE_COMMIT}"
 echo ">>> 空固件：无自定义插件 feed"
@@ -326,6 +326,106 @@ fi
 
 
 #=================================================
+#=================================================
+# CMCC XR30：新增 FIT + UBI .itb 机型（与 cmcc_xr30-nand 的
+# bin 链路并存）。配合 Ai-Uboot 盲刷 U-Boot 的 itb-114m 布局
+# （裸 NAND、ubi 114M、fit 卷）测试 bin/itb 双格式盲刷；
+# DTS 写法同 RAX3000M NAND 版（无 nmbm、linux,ubi + fit 卷、
+# rootdisk + bootargs-override），基础版换 XR30 的 dtsi（LED 不同）。
+# 老树无此机型定义，追加定义 + 注入 DTS；02_network 补 board 名。
+# 仅在选择该设备时修改拉取的 LEDE 源码，不影响其他机型。
+#=================================================
+if [ "${DEVICE:-}" = "cmcc_xr30" ]; then
+  echo "==== 应用 CMCC XR30 FIT + UBI 镜像补丁 ===="
+  IMAGE_MK="${SRC_DIR}/target/linux/mediatek/image/filogic.mk"
+  NETWORK_02="${SRC_DIR}/target/linux/mediatek/filogic/base-files/etc/board.d/02_network"
+
+  if [ ! -f "${IMAGE_MK}" ]; then
+    echo "ERROR: 找不到 Filogic 镜像定义文件: ${IMAGE_MK}"
+    exit 1
+  fi
+
+  install -D -m 0644 "${PATCHES_DIR}/mt7981b-cmcc-xr30.dts" \
+    "${SRC_DIR}/target/linux/mediatek/dts/mt7981b-cmcc-xr30.dts"
+
+  python3 - "${IMAGE_MK}" "${NETWORK_02}" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+content = path.read_text()
+
+replacement = """define Device/cmcc_xr30
+  DEVICE_VENDOR := CMCC
+  DEVICE_MODEL := XR30
+  SUPPORTED_DEVICES := cmcc,xr30
+  DEVICE_DTS := mt7981b-cmcc-xr30
+  DEVICE_DTS_DIR := ../dts
+  DEVICE_DTC_FLAGS := --pad 4096
+  DEVICE_DTS_LOADADDR := 0x43f00000
+  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 fitblk
+  KERNEL_LOADADDR := 0x44000000
+  KERNEL := kernel-bin | gzip
+  KERNEL_INITRAMFS := kernel-bin | lzma | \\
+\tfit lzma $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb with-initrd | pad-to 64k
+  KERNEL_INITRAMFS_SUFFIX := -recovery.itb
+  UBINIZE_OPTS := -E 5
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  IMAGE_SIZE := 114688k
+  KERNEL_IN_UBI := 1
+  UBOOTENV_IN_UBI := 1
+  IMAGES := sysupgrade.itb
+  IMAGE/sysupgrade.itb := append-kernel | \\
+\tfit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \\
+\tpad-rootfs | append-metadata | check-size $$$$(IMAGE_SIZE)
+endef
+TARGET_DEVICES += cmcc_xr30"""
+
+if "define Device/cmcc_xr30\n" in content:
+    # 上游若已有同名定义，必须是 FIT 配方，否则静默出 bin
+    blk = content.split("define Device/cmcc_xr30\n",1)[1].split("endef",1)[0]
+    if "sysupgrade.itb" not in blk:
+        print("ERROR: 上游已有 cmcc_xr30 定义但非 FIT 配方，拒绝静默出 bin")
+        sys.exit(1)
+    print("cmcc_xr30 定义已存在且为 FIT，跳过追加")
+else:
+    if not content.endswith("\n"):
+        content += "\n"
+    content += "\n" + replacement + "\n"
+    path.write_text(content)
+    print("已追加 cmcc_xr30 镜像定义（FIT + UBI sysupgrade.itb）")
+
+# 02_network：cmcc,xr30 与 cmcc,xr30-nand 同组 LAN/WAN 口
+net = pathlib.Path(sys.argv[2])
+ncontent = net.read_text()
+if "cmcc,xr30|" in ncontent or "cmcc,xr30)" in ncontent:
+    print("02_network 已含 cmcc,xr30，跳过")
+elif "\tcmcc,xr30-nand|\\\n" in ncontent:
+    ncontent = ncontent.replace(
+        "\tcmcc,xr30-nand|\\\n",
+        "\tcmcc,xr30-nand|\\\n\tcmcc,xr30|\\\n",
+        1,
+    )
+    net.write_text(ncontent)
+    print("02_network 已加入 cmcc,xr30")
+else:
+    print("ERROR: 02_network 里找不到 cmcc,xr30-nand 锚点")
+    sys.exit(1)
+PY
+
+  echo ">>> 检查补丁后的设备定义"
+  grep -A25 -B1 'define Device/cmcc_xr30$' "${IMAGE_MK}"
+
+  grep -Eq 'cmcc,xr30[|)]' "${NETWORK_02}" || {
+    echo "ERROR: 02_network 校验失败"
+    exit 1
+  }
+  echo ">>> CMCC XR30 FIT + UBI 补丁应用成功"
+fi
+
+#=================================================
+
 #=================================================
 # 注入设备树与镜像定义；只在选择该设备时添加
 #=================================================
@@ -864,6 +964,20 @@ case "${DEVICE:-}" in
 esac
 
 #=================================================
+# CCWrt-Empty-itb：全部 NAND 机型转 FIT(.itb)
+# eMMC（GPT，无 itb 概念）不走这里。
+# 转换失败直接 exit 1，禁止静默出 bin（见 scripts/itb-convert.py）。
+#=================================================
+case "${DEVICE:-}" in
+  cmcc_rax3000m-emmc|cmcc_xr30-emmc)
+    echo ">>> ${DEVICE} 非 NAND itb 机型，保留原镜像格式" ;;
+  "")
+    echo "ERROR: DEVICE 未指定"; exit 1 ;;
+  *)
+    python3 "${BASE_DIR:-$PWD}/scripts/itb-convert.py" "${SRC_DIR}" "${DEVICE}" || exit 1 ;;
+esac
+
+#=================================================
 # [4/6] 规范化 Feeds
 #=================================================
 
@@ -1045,7 +1159,7 @@ fi
 python3 - "${PLATFORM_SH}" <<'PYEOF'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
-boards = ["cmcc,rax3000me", "cmcc,rax3000m-nand"]
+boards = ["abt,asr3000", "cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30", "cmcc,xr30-nand", "cudy,tr3000-mod", "h3c,magic-nx30-pro", "jcg,q30-pro", "netcore,n60", "netcore,n60-pro", "nokia,ea0326gmp", "qihoo,360t7", "ruijie,ew-6000gx-pro-107m", "ruijie,rg-x30e", "ruijie,rg-x30e-pro", "ruijie,rg-x60-107m", "ruijie,rg-x60-pro", "xiaomi,mi-router-ax3000t", "xiaomi,mi-router-wr30u", "xiaomi,redmi-router-ax6000"]
 
 def has_board(text, b):
     return re.search(r"(?<![A-Za-z0-9_,-])" + re.escape(b) + r"(?![A-Za-z0-9_-])", text) is not None
