@@ -14,6 +14,7 @@ on:
           - cmcc_rax3000m-emmc
           - cmcc_rax3000m-nand
           - cmcc_rax3000me-nand
+          - cmcc_xr30
           - cmcc_xr30-emmc
           - cmcc_xr30-nand
           - cudy_tr3000-mod
@@ -59,7 +60,7 @@ jobs:
         run: |
           INPUT_DEVICE="${{ github.event.inputs.device }}"
           if [ -z "$INPUT_DEVICE" ] || [ "$INPUT_DEVICE" = "all" ]; then
-            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30-nand","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"device\":[\"$INPUT_DEVICE\"]}" >> "$GITHUB_OUTPUT"
           fi
@@ -192,16 +193,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/CCWrt-Empty-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCWrt-Empty-itb-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-empty-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-empty-itb-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCWrt-Empty-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Empty-itb-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -218,7 +219,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: CCWrt-Empty-*-${{ github.run_number }}
+          pattern: CCWrt-Empty-itb-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -240,16 +241,16 @@ jobs:
           if [ "$COUNT" != "$EXPECTED" ]; then
             echo "::warning::固件数量不完整：期望 $EXPECTED 个，实际 $COUNT 个，缺失机型本次不发布，其余正常发布"
           fi
-          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f3)"
+          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f4)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-empty-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-empty-itb-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: CCWrt-Empty-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Empty-itb-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
@@ -266,6 +267,7 @@ jobs:
             ## 说明
             空固件：不含 PassWall、OpenClash、SmartDNS、UU 加速器、frpc、网络唤醒、
             AirConnect，ubi 可用空间最大化，可自行在「软件包」里安装需要的插件。
+            NAND 机型为 itb 格式，需 Ai-Uboot 盲刷（eMMC 机型仍为 bin）。
 
             附件：固件文件
           files: artifacts/*
