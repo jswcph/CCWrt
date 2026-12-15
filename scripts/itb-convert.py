@@ -68,6 +68,12 @@ else:
         print(f"{device} 定义无 IMAGE_SIZE，按 ubi 表补 {CAP[device]}k")
     if not any("SUPPORTED_DEVICES" in ln for ln in lines):
         lines.append("  SUPPORTED_DEVICES := $(DEVICE_NAME)")  # 占位，下方按 DTS compatible 修正
+    if "fitblk" not in body:
+        lines.append("  DEVICE_PACKAGES += fitblk")  # 系统内升级释放 /dev/fit0
+    if "BLOCKSIZE" not in body:
+        lines.append("  BLOCKSIZE := 128k")
+    if "PAGESIZE" not in body:
+        lines.append("  PAGESIZE := 2048")
     lines += [
         "  KERNEL := kernel-bin | gzip",
         "  KERNEL_INITRAMFS := kernel-bin | lzma | \\",
@@ -93,8 +99,17 @@ dts = dtsdir / f"{dts_name}.dts"
 if not dts.is_file():
     sys.exit(f"ERROR: 找不到 DTS {dts}")
 # 本机型 DTS 及其 include 的 dtsi（单机型构建，改共享 dtsi 不影响其他机型产物）
-files = [dts] + [dtsdir / inc for inc in re.findall(r'#include\s+"([^"]+\.dtsi)"', dts.read_text())
-                 if (dtsdir / inc).is_file()]
+# 递归跟 include（.dts/.dtsi 都跟）：nmbm 可能藏在二级 include 里
+# （cudy include 的是 v1.dts，x30e 的 nmbm 在 x30-base.dtsi），只扫一层会漏删。
+files, _seen, _queue = [], set(), [dts]
+while _queue:
+    _f = _queue.pop(0)
+    if _f in _seen or not _f.is_file():
+        continue
+    _seen.add(_f); files.append(_f)
+    for _inc in re.findall(r'#include\s+"([^"]+\.dtsi?)"', _f.read_text()):
+        if (dtsdir / _inc).is_file():
+            _queue.append(dtsdir / _inc)
 board = None
 for f in files:
     t = f.read_text(); orig = t
@@ -205,12 +220,31 @@ if not ALREADY_ITB and "rootdisk =" not in joined:
         node = f'\n\tchosen {{{props}\n\t}};\n'
         t = t[:rend] + node + t[rend:] if rend >= 0 else t + f'\n/ {{{node}}};\n'
     dts.write_text(t); print("chosen rootdisk 已注入")
+# 已是 itb 的机型也要保证 fitblk 在（part1 的 CMCC 定义已带，这里兜底）
+s = mk.read_text()
+m = re.search(rf"^define Device/{re.escape(device)}\n(.*?)^endef$", s, re.S | re.M)
+if m and "fitblk" not in m.group(1):
+    s = s[:m.end(1)] + "  DEVICE_PACKAGES += fitblk\n" + s[m.end(1):]
+    mk.write_text(s)
+    print(f"{device} 补 DEVICE_PACKAGES += fitblk")
 if not board:
     sys.exit(f"ERROR: {dts.name} 无 compatible，无法确定 board_name")
-# SUPPORTED_DEVICES 修正为真实 board_name
+# SUPPORTED_DEVICES 修正为真实 board_name，只在本机型定义块内改
+# （无界正则会越过 endef 污染下一个机型的 SUPPORTED_DEVICES）；
+# 原有备选名保留在 board 之后。
 s = mk.read_text()
-s = re.sub(rf"(define Device/{re.escape(device)}\n(?:.*\n)*?\s*SUPPORTED_DEVICES\s*:=\s*).*",
-           rf"\g<1>{board}", s, count=1)
+m = re.search(rf"^define Device/{re.escape(device)}\n(.*?)^endef$", s, re.S | re.M)
+if not m:
+    sys.exit(f"ERROR: filogic.mk 无 Device/{device} 定义，SUPPORTED_DEVICES 无法对齐")
+body = m.group(1)
+sm = re.search(r"(?m)^(\s*SUPPORTED_DEVICES\s*:=\s*)(.*)$", body)
+alts = []
+if sm:
+    alts = [x for x in sm.group(2).split() if x not in (board, "$(DEVICE_NAME)")]
+    body = body[:sm.start()] + sm.group(1) + " ".join([board] + alts) + body[sm.end():]
+else:
+    body = body.rstrip("\n") + f"\n  SUPPORTED_DEVICES := {board}\n"
+s = s[:m.start(1)] + body + s[m.end(1):]
 mk.write_text(s)
 (src / ".itb-board").write_text(board)
 print(f"{device} board_name={board}，SUPPORTED_DEVICES 已对齐")

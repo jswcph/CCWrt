@@ -300,6 +300,18 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
+# fitblk：itb 机型系统内升级靠它释放 /dev/fit0（eMMC 两台除外）。
+# 转换器给每台 NAND 机型加 DEVICE_PACKAGES += fitblk，这里硬校验存活。
+case "${DEVICE:-}" in
+  cmcc_rax3000m-emmc|cmcc_xr30-emmc) ;;
+  *)
+    if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
+      echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
+      exit 1
+    fi
+    echo ">>> fitblk 已确认（${DEVICE}）" ;;
+esac
+
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
 # 2026-12-08 用户点名启用 luci-app-wol 与独立 SmartDNS，已移出黑名单；
 # PassWall 除 SingBox 外的 INCLUDE 组件全在黑名单里，与独立包无关。

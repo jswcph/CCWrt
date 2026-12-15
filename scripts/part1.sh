@@ -224,7 +224,7 @@ replacement = """define Device/cmcc_rax3000me-nand
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
   DEVICE_DTS_LOADADDR := 0x43f00000
-  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3
+  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 fitblk
   KERNEL_LOADADDR := 0x44000000
   KERNEL := kernel-bin | gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \\
@@ -233,13 +233,13 @@ replacement = """define Device/cmcc_rax3000me-nand
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 116736k
+  IMAGE_SIZE := 114688k
   KERNEL_IN_UBI := 1
   UBOOTENV_IN_UBI := 1
   IMAGES := sysupgrade.itb
   IMAGE/sysupgrade.itb := append-kernel | \\
 \tfit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \\
-\tpad-rootfs | append-metadata
+\tpad-rootfs | append-metadata | check-size $$$$(IMAGE_SIZE)
 endef
 TARGET_DEVICES += cmcc_rax3000me-nand"""
 
@@ -308,7 +308,7 @@ replacement = """define Device/cmcc_rax3000m-nand
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
   DEVICE_DTS_LOADADDR := 0x43f00000
-  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3
+  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 fitblk
   KERNEL_LOADADDR := 0x44000000
   KERNEL := kernel-bin | gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \\
@@ -317,13 +317,13 @@ replacement = """define Device/cmcc_rax3000m-nand
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 116736k
+  IMAGE_SIZE := 114688k
   KERNEL_IN_UBI := 1
   UBOOTENV_IN_UBI := 1
   IMAGES := sysupgrade.itb
   IMAGE/sysupgrade.itb := append-kernel | \\
 \tfit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \\
-\tpad-rootfs | append-metadata
+\tpad-rootfs | append-metadata | check-size $$$$(IMAGE_SIZE)
 endef"""
 
 pattern = re.compile(
@@ -393,7 +393,7 @@ replacement = """define Device/cmcc_xr30
   DEVICE_DTS_DIR := ../dts
   DEVICE_DTC_FLAGS := --pad 4096
   DEVICE_DTS_LOADADDR := 0x43f00000
-  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3
+  DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware kmod-usb3 fitblk
   KERNEL_LOADADDR := 0x44000000
   KERNEL := kernel-bin | gzip
   KERNEL_INITRAMFS := kernel-bin | lzma | \\
@@ -402,13 +402,13 @@ replacement = """define Device/cmcc_xr30
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 116736k
+  IMAGE_SIZE := 114688k
   KERNEL_IN_UBI := 1
   UBOOTENV_IN_UBI := 1
   IMAGES := sysupgrade.itb
   IMAGE/sysupgrade.itb := append-kernel | \\
 \tfit gzip $$(KDIR)/image-$$(firstword $$(DEVICE_DTS)).dtb external-static-with-rootfs | \\
-\tpad-rootfs | append-metadata
+\tpad-rootfs | append-metadata | check-size $$$$(IMAGE_SIZE)
 endef
 TARGET_DEVICES += cmcc_xr30"""
 
@@ -1397,39 +1397,74 @@ echo "${SRC_DIR}"
 
 echo ">>> part1.sh 完成"
 
-# FIT 卷机型 sysupgrade 分支：rax3000me / rax3000m-nand / xr30
-# 必须走 fit_do_upgrade，默认 nand_do_upgrade 写不进 fit 卷
-# （2026-12-12 RAX3000Me 实测刷不进去）。锚点找不到直接失败。
+# FIT 卷机型 sysupgrade 分支：全部 NAND itb 机型（all 内 19 台 + xr30-nand 手动）
+# 系统内升级必须把 FIT 写回名为 fit 的 UBI 卷：CI_KERNPART="fit" 后
+# nand_do_upgrade 识别 FIT 镜像走 nand_upgrade_fit，prepare_ubi 删除并
+# 重建 fit 卷与 rootfs_data（保留配置靠 sysupgrade.tgz 恢复进新
+# rootfs_data，不保留则 overlay 天然清空），不需要额外的 ubirmvol。
+# 不能调用 fit_do_upgrade：钉住树 fitblk 包没有 files/fit.sh，该函数
+# 不存在；最新树虽有 fit.sh，但 mediatek 机型未装 fitblk 包时同样
+# 不存在（Airoha 九台装了 fitblk，走上游 fit_do_upgrade，不在此列）。
+# fitblk 二进制用于释放 /dev/fit0，否则删 fit 卷可能 EBUSY。
+# board 必须精确匹配：子串匹配会被 cmcc,xr30-emmc / cmcc,rax3000me-emmc
+# 误命中，导致分支被误判已存在而跳过（XR30 实测）。锚点/文件缺失直接失败。
 PLATFORM_SH="${SRC_DIR}/target/linux/mediatek/filogic/base-files/lib/upgrade/platform.sh"
-if [ -f "${PLATFORM_SH}" ]; then
-  python3 - "${PLATFORM_SH}" <<'PYEOF'
-import pathlib, sys
+if [ ! -f "${PLATFORM_SH}" ]; then
+  echo "ERROR: platform.sh 不存在，FIT 升级分支无法注入: ${PLATFORM_SH}"
+  exit 1
+fi
+python3 - "${PLATFORM_SH}" <<'PYEOF'
+import pathlib, re, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
-boards = ["abt,asr3000","cmcc,rax3000me","cmcc,rax3000m-nand","cmcc,xr30","cudy,tr3000","h3c,magic-nx30-pro","jcg,q30-pro","netcore,n60","netcore,n60-pro","nokia,ea0326gmp","qihoo,360t7","ruijie,ew-6000gx-pro-107m","ruijie,rg-x30e","ruijie,rg-x30e-pro","ruijie,rg-x60-107m","ruijie,rg-x60-pro","xiaomi,mi-router-ax3000t","xiaomi,mi-router-wr30u","xiaomi,redmi-router-ax6000","tenda,be12-pro"]
-import os
-bf = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(sys.argv[1]))))), ".itb-board")
-# 上行路径推导不可靠时以转换器写出的 board 为准（存在才并入）
+boards = ["abt,asr3000", "cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30", "cmcc,xr30-nand", "cudy,tr3000-mod", "h3c,magic-nx30-pro", "jcg,q30-pro", "netcore,n60", "netcore,n60-pro", "nokia,ea0326gmp", "qihoo,360t7", "ruijie,ew-6000gx-pro-107m", "ruijie,rg-x30e", "ruijie,rg-x30e-pro", "ruijie,rg-x60-107m", "ruijie,rg-x60-pro", "xiaomi,mi-router-ax3000t", "xiaomi,mi-router-wr30u", "xiaomi,redmi-router-ax6000"]
+
+# 转换器写出的 board 作为安全网并入（新机型漏登记时仍能注入）；
+# .itb-board 在源码根目录，platform.sh 向上 8 级才是源码根。
 try:
-    b = open(bf).read().strip()
-    if b and b not in boards: boards.append(b)
+    b = (p.parents[7] / ".itb-board").read_text().strip()
+    if b and b not in boards:
+        boards.append(b)
 except OSError:
     pass
-missing = [b for b in boards if b not in s]
+
+def has_board(text, b):
+    return re.search(r"(?<![A-Za-z0-9_,-])" + re.escape(b) + r"(?![A-Za-z0-9_-])", text) is not None
+
+def branch_ok(text, b):
+    """board 在 platform_do_upgrade 里精确命中且分支走 fit 卷写入。"""
+    m = re.search(r"platform_do_upgrade\(\) \{(.*?)\n\}", text, re.S)
+    if not m:
+        return False
+    for arm in re.finditer(r"(?m)^\t(.*?)^\t\t;;", m.group(1), re.S):
+        head, _, body = arm.group(1).partition(")\n")
+        pats = [x.strip() for x in re.sub(r"[\s\\]+", "", head).split("|")]
+        if b in pats:
+            return 'CI_KERNPART="fit"' in body and 'nand_do_upgrade "$1"' in body
+    return False
+
+# 已有精确 board 但分支不对（上游改动）必须 loud fail，不能重复插入
+# 一个永远命中不了的 case，也不能静默跳过。
+for b in boards:
+    if has_board(s, b) and not branch_ok(s, b):
+        print(f"ERROR: platform.sh 已有 {b} 但升级分支不是 fit 卷写入，需人工核对上游改动")
+        sys.exit(1)
+missing = [b for b in boards if not has_board(s, b)]
 if missing:
     anchor = "\t*)\n\t\tnand_do_upgrade \"$1\"\n\t\t;;\n\tesac"
     if anchor not in s:
         print("ERROR: platform.sh 锚点找不到，FIT 升级分支无法插入")
         sys.exit(1)
-    case = "\t" + "|\\\n\t".join(missing) + ")\n\t\tfit_do_upgrade \"$1\"\n\t\t[ \"$SAVE_CONFIG\" = \"0\" ] && ubirmvol /dev/ubi0 -N rootfs_data 2>/dev/null\n\t\t;;\n"
+    case = ("\t" + "|\\\n\t".join(missing) + ")\n"
+            "\t\tCI_KERNPART=\"fit\"\n"
+            "\t\t[ -e /dev/fit0 ] && fitblk /dev/fit0\n"
+            "\t\t[ -e /dev/fitrw ] && fitblk /dev/fitrw\n"
+            "\t\tnand_do_upgrade \"$1\"\n"
+            "\t\t;;\n")
     s = s.replace(anchor, case + anchor, 1)
     p.write_text(s)
 for b in boards:
-    if b not in p.read_text():
-        print(f"ERROR: platform.sh 缺 {b} 分支")
+    if not branch_ok(p.read_text(), b):
+        print(f"ERROR: platform.sh 缺 {b} 的 fit 卷升级分支")
         sys.exit(1)
 print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
 PYEOF
-else
-  echo "ERROR: platform.sh 不存在，FIT 升级分支无法注入: ${PLATFORM_SH}"
-  exit 1
-fi
