@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 //
-// CMCC RAX3000M (NAND) —— 按 ImmortalWrt 能正常启动的设备树写法重组：
-// 基础版 mt7981b-cmcc-rax3000m.dts + 在本文件内联 NAND 布局。
-// 本机刷的是 FIT 链路 U-Boot（裸 NAND 分区、ubi 114M、fit 卷，
-// 2026-12-10 解包 U-Boot 分区表确认），与 LEDE 自带
-// mt7981b-cmcc-rax3000m-nand.dts 的关键区别（对齐 ImmortalWrt）：
-//   1. spi-nand 不写 mediatek,nmbm —— FIT U-Boot 不带 NMBM，
-//      内核若开 NMBM，眼里的闪存映射与 U-Boot 写入时不一致，
-//      UBI 挂不上、根文件系统找不到而 panic 重启
-//      （RAX3000Me 同款问题，2026-12-10 已实机验证此写法可启动）；
-//   2. ubi 分区带 compatible = "linux,ubi" 并定义 fit 卷；
-//   3. chosen 里给 rootdisk 指向 fit 卷，并用 bootargs-override
-//      强制 root=/dev/fit0（LEDE 基础版没有这行，ImmortalWrt 基础版有）。
-// model/compatible 保持 LEDE 原样，board name 不变。
+// CMCC RAX3000M (NAND) —— bin（NMBM）版设备树。
+// 本分支（CCWrt-GDQ-Bin）统一 bin：spi-nand 带 mediatek,nmbm
+// + bmt 参数（与上游 cmcc_xr30-nand / cmcc_rax3000m-nand 的
+// bin 写法一致），配 NMBM U-Boot（Ai-Uboot 选 bin-114m，
+// mtdparts: 1024k(bl2),512k(u-boot-env),2048k(factory),
+// 2048k(fip),114M(ubi)）；ubi @0x580000 大小 0x7200000
+//（116736k）与该布局逐项一致。kernel/rootfs 是普通 UBI 卷
+//（append-ubi / sysupgrade-tar），不设 fit 卷、不设
+// rootdisk/bootargs-override。FIT/itb 版在 CCWrt-GDQ-itb
+// 分支，换格式必须走 failsafe 盲刷且不保留配置。
+// model/compatible、MAC/EEPROM、交换芯片节点沿用已实刷的
+// patches 版写法，本次只改 NMBM 与 fit 卷相关项。
 
 /dts-v1/;
 #include "mt7981b-cmcc-rax3000m.dts"
@@ -25,10 +24,6 @@
 		label-mac-device = &gmac1;
 	};
 
-	chosen {
-		bootargs-override = "root=/dev/fit0 rootwait";
-		rootdisk = <&ubi_rootdisk>;
-	};
 };
 
 &gmac0 {
@@ -55,6 +50,9 @@
 		spi-max-frequency = <52000000>;
 		spi-tx-bus-width = <4>;
 		spi-rx-bus-width = <4>;
+		mediatek,nmbm;
+		mediatek,bmt-max-ratio = <1>;
+		mediatek,bmt-max-reserved-blocks = <64>;
 
 		partitions {
 			compatible = "fixed-partitions";
@@ -113,15 +111,8 @@
 			};
 
 			partition@580000 {
-				compatible = "linux,ubi";
 				label = "ubi";
 				reg = <0x580000 0x7200000>;
-
-				volumes {
-					ubi_rootdisk: ubi-volume-fit {
-						volname = "fit";
-					};
-				};
 			};
 		};
 	};
