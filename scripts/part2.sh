@@ -429,14 +429,16 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
-# fitblk：itb 机型系统内升级靠它释放 /dev/fit0，缺了删 fit 卷可能 EBUSY。
+# bin 格式反向校验：rax3000me / rax3000m-nand 已改 bin（NMBM），
+# 定义里不再带 fitblk。若 fitblk 仍被选上，说明 part1 的 bin
+# 定义没生效或有别处把它带回，直接停编，不能出 itb 残留固件。
 case "${DEVICE:-}" in
   cmcc_rax3000me-nand|cmcc_rax3000m-nand)
-    if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
-      echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
+    if grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
+      echo "ERROR: bin 机型 ${DEVICE} 仍选了 fitblk，bin 定义可能没生效"
       exit 1
     fi
-    echo ">>> fitblk 已确认（${DEVICE}）" ;;
+    echo ">>> bin 格式已确认（${DEVICE}，无 fitblk）" ;;
 esac
 
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
