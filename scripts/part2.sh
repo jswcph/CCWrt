@@ -122,7 +122,7 @@ fi
 # 保留配置升级时同名新脚本被遮蔽永不执行，日期就丢了
 #（2026-12-16 XR30 保留配置升级实测）。
 # 改法：构建时直接改 base-files 的 openwrt_release 模板，
-# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-GDQ-<构建日期 YYMMDD>；
+# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-GDQ-Bin-<构建日期 YYMMDD>；
 # RELEASE(%V) / TARGET(%S) / ARCH(%A) / TAINTS(%t) 占位符原样保留，
 # 仍由构建系统按机型填（include/version.mk 的 VERSION_SED_SCRIPT）。
 # /etc/openwrt_release 不在 conffiles / keep.d 里，保留配置与
@@ -133,7 +133,7 @@ case "${BUILD_YYMMDD}" in
   [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
   *) echo "ERROR: 构建日期异常: ${BUILD_YYMMDD}"; exit 1 ;;
 esac
-VERSION_NAME="CCWrt-GDQ-${BUILD_YYMMDD}"
+VERSION_NAME="CCWrt-GDQ-Bin-${BUILD_YYMMDD}"
 RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/etc/openwrt_release"
 if [ ! -f "${RELEASE_TEMPLATE}" ]; then
   echo "ERROR: 找不到 ${RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
@@ -396,11 +396,11 @@ fi
 echo ">>> 内核 6.12 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-GDQ"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCWrt-GDQ（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-GDQ-Bin"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-GDQ-Bin（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCWrt-GDQ 已确认"
+echo ">>> 固件版本名 CCWrt-GDQ-Bin 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
