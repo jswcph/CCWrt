@@ -188,12 +188,12 @@ jobs:
           RUN_SUFFIX="${DATE}-${GITHUB_RUN_NUMBER}"
           OUT="/workdir/artifacts"
           mkdir -p "$OUT"
-          find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \) -exec ls -lh {} \;
+          find bin/targets -type f -name '*sysupgrade*.bin' -exec ls -lh {} \;
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
             cp -a "$f" "$OUT/CCWrt-GDQ-${STAMP}-${DEVICE}.${f##*.}"
-          done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
+          done < <(find bin/targets -type f -name '*sysupgrade*.bin')
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
