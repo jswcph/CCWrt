@@ -393,7 +393,7 @@ define Device/ruijie_rg-x30e
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 114688k
+  IMAGE_SIZE := 112640k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware
   IMAGES += factory.bin
@@ -500,7 +500,7 @@ define Device/ruijie_rg-x30e-pro
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 114688k
+  IMAGE_SIZE := 112640k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7981-firmware mt7981-wo-firmware
   IMAGES += factory.bin
