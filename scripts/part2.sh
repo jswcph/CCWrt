@@ -132,7 +132,7 @@ fi
 # 保留配置升级时同名新脚本被遮蔽永不执行，日期就丢了
 #（2026-12-16 XR30 保留配置升级实测）。
 # 改法：构建时直接改 base-files 的 openwrt_release 模板，
-# 把 ID / REVISION / DESCRIPTION 写死成 CCwrt-New-<构建日期 YYMMDD>；
+# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-Master-Bin-<构建日期 YYMMDD>；
 # RELEASE(%V) / TARGET(%S) / ARCH(%A) / TAINTS(%t) 占位符原样保留，
 # 仍由构建系统按机型填（include/version.mk 的 VERSION_SED_SCRIPT）。
 # /etc/openwrt_release 不在 conffiles / keep.d 里，保留配置与
@@ -143,7 +143,7 @@ case "${BUILD_YYMMDD}" in
   [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
   *) echo "ERROR: 构建日期异常: ${BUILD_YYMMDD}"; exit 1 ;;
 esac
-VERSION_NAME="CCwrt-New-${BUILD_YYMMDD}"
+VERSION_NAME="CCWrt-Master-Bin-${BUILD_YYMMDD}"
 RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/etc/openwrt_release"
 if [ ! -f "${RELEASE_TEMPLATE}" ]; then
   echo "ERROR: 找不到 ${RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
@@ -191,7 +191,7 @@ rm -f "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version" \
 # LEDE 自带 default-settings 首启脚本（装成 99-default-settings）
 # 会在首启时把上面写死的 DISTRIB_REVISION / DISTRIB_DESCRIPTION
 # 改回 LEDE、把 os-release 的 OPENWRT_RELEASE 改成 "LEDE R<日期>"
-#（2026-12-16 CCWrt-New 全新刷实测显示 LEDE R26.12.16；旧 99z
+#（2026-12-16 CCWrt-New（现 CCWrt-Master-Bin）全新刷实测显示 LEDE R26.12.16；旧 99z
 # 脚本靠文件名顺序排在它后面才没暴露）。只删它改版本显示的
 # 那几行，时区/NTP/软件源/root 密码等其余设置原样保留；
 # 删完首启不再有人覆盖写死值，保留配置（99-default-settings
@@ -415,11 +415,11 @@ fi
 echo ">>> 内核 6.18 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCwrt-New"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCwrt-New（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Master-Bin"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-Master-Bin（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCwrt-New 已确认"
+echo ">>> 固件版本名 CCWrt-Master-Bin 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
@@ -448,9 +448,19 @@ if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> dnsmasq-full 已确认"
 
-# fitblk：itb 机型系统内升级靠它释放 /dev/fit0，缺了删 fit 卷可能 EBUSY。
+# bin 格式反向校验：rax3000me / rax3000m-nand 已改 bin（NMBM），
+# 定义里不再带 fitblk；仍被选上说明 part1 bin 定义没生效，停编。
 case "${DEVICE:-}" in
-  cmcc_rax3000me-nand|cmcc_rax3000m-nand|nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|nokia_xg-040g-tf-ubi|fiberhome_hg5382a|fiberhome_hg5585f-ct|fiberhome_hg5585f-cu|h3c_hm2004-du|znxt_zn515xg-d|znxt_zn504xg-d)
+  cmcc_rax3000me-nand|cmcc_rax3000m-nand)
+    if grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
+      echo "ERROR: bin 机型 ${DEVICE} 仍选了 fitblk，bin 定义可能没生效"
+      exit 1
+    fi
+    echo ">>> bin 格式已确认（${DEVICE}，无 fitblk）" ;;
+esac
+# fitblk：Airoha 光猫 itb 机型系统内升级靠它释放 /dev/fit0。
+case "${DEVICE:-}" in
+  nokia_xg-040g-md-ubi|nokia_xg-040g-mf-ubi|nokia_xg-040g-tf-ubi|fiberhome_hg5382a|fiberhome_hg5585f-ct|fiberhome_hg5585f-cu|h3c_hm2004-du|znxt_zn515xg-d|znxt_zn504xg-d)
     if ! grep -qx 'CONFIG_PACKAGE_fitblk=y' "${FINAL_CONFIG}"; then
       echo "ERROR: itb 机型 ${DEVICE} 的 fitblk 没有被选上，系统内升级删 fit 卷可能 EBUSY"
       exit 1
