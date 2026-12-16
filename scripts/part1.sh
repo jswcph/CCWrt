@@ -1502,3 +1502,48 @@ for b in boards:
         sys.exit(1)
 print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
 PYEOF
+
+# 跨格式互刷拦截（元数据层补洞）：fwtool metadata 只认 board 名 +
+# compat_version，同型号 bin/itb 两格式 board 相同（XR30 除外）、
+# compat 都是 1.0，LuCI/sysupgrade 会把异格式固件判 valid 直接刷，
+# 写错卷布局。NAND 机型只接受 sysupgrade.itb（FIT，magic d00dfeed），eMMC 只接受 sysupgrade.bin（tar）。
+# 注入 platform_check_image：异格式 return 1 -> validate valid=0、
+# forceable=1，LuCI 显示警告并要求勾选强制，CLI 需 -F；同格式不受影响。
+# eMMC 两台在 itb 分支也是 bin/tar，单独放行 tar、拦 FIT。
+python3 - "${PLATFORM_SH}" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+marker = "# CCWrt cross-format guard"
+guard = """# CCWrt cross-format guard
+	case "$board" in
+	cmcc,rax3000m-emmc|cmcc,xr30-emmc)
+		[ "$magic" = "d00dfeed" ] && {
+			echo "Invalid image type: eMMC device expects sysupgrade.bin (tar), not FIT/itb."
+			return 1
+		}
+		;;
+	*)
+		[ "$magic" != "d00dfeed" ] && {
+			echo "Invalid image type: this device expects sysupgrade.itb (FIT), not bin/tar. Use the U-Boot failsafe page to switch firmware format."
+			return 1
+		}
+		;;
+	esac
+"""
+if marker in s:
+    if guard not in s:
+        print("ERROR: platform.sh 已有跨格式拦截标记但内容不符，需人工核对")
+        sys.exit(1)
+    print("platform.sh 跨格式拦截已存在，跳过注入")
+else:
+    anchor = 'platform_check_image() {\n\tlocal board=$(board_name)\n\tlocal magic="$(get_magic_long "$1")"\n'
+    if s.count(anchor) != 1:
+        print("ERROR: platform.sh platform_check_image 锚点找不到或不唯一，跨格式拦截无法注入")
+        sys.exit(1)
+    s = s.replace(anchor, anchor + guard, 1)
+    p.write_text(s)
+    print("platform.sh 跨格式拦截已注入")
+if guard not in p.read_text():
+    print("ERROR: platform.sh 跨格式拦截注入后校验失败")
+    sys.exit(1)
+PYEOF
