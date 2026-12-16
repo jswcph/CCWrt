@@ -855,6 +855,24 @@ TENDA_BUILD_EOF
   fi
 
   install -D -m 0644 "${TENDA_DTS_SRC}" "${TENDA_DTS_DST}"
+  # CCWrt-Empty-itb: Ai-Uboot itb-104m 合并布局 —— kernel+ubi+CFG+MISC2 合并为
+  # ubi@0x780000 104MiB，裸 NAND 去 nmbm/bmt。锚点缺失直接失败。
+  python3 - "${TENDA_DTS_DST}" <<'TENDA_DTS_PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1]); t = p.read_text()
+for pat in [r'\t+mediatek,nmbm;\n', r'\t+mediatek,bmt-max-ratio = <1>;\n', r'\t+mediatek,bmt-max-reserved-blocks = <64>;\n']:
+    t, n = re.subn(pat, '', t)
+    if not n: sys.exit(f"ERROR: BE12 DTS 锚点缺失 {pat}")
+# 删 kernel/CFG/MISC2 分区块，ubi 改合并布局
+for lbl in ['kernel', 'CFG', 'MISC2']:
+    t, n = re.subn(r'\n\t+partition@[0-9a-f]+ \{\n\t+label = "' + lbl + r'";[^}]*\};\n', '\n', t)
+    if not n: sys.exit(f"ERROR: BE12 DTS 无 {lbl} 分区")
+t, n = re.subn(r'partition@d80000 \{\n(\t+)label = "ubi";\n\t+reg = <0xd80000 0x5a00000>;',
+               r'partition@780000 {\n\1label = "ubi";\n\1reg = <0x780000 0x6800000>;', t)
+if not n: sys.exit("ERROR: BE12 DTS ubi 分区锚点缺失")
+p.write_text(t); print(">>> BE12 DTS 已改 itb-104m 合并布局")
+TENDA_DTS_PY
+
 
   if ! grep -q 'define Device/tenda_be12-pro' "${TENDA_IMAGE_MK}"; then
     cat >> "${TENDA_IMAGE_MK}" <<'TENDA_DEVICE_EOF'
@@ -1174,7 +1192,7 @@ echo "${SRC_DIR}"
 
 echo ">>> part1.sh 完成"
 
-# FIT 卷机型 sysupgrade 分支：rax3000me / rax3000m-nand
+# FIT 卷机型 sysupgrade 分支：全部 NAND itb 机型（all 内 19 台 + xr30-nand 手动）
 # 系统内升级必须把 FIT 写回名为 fit 的 UBI 卷：CI_KERNPART="fit" 后
 # nand_do_upgrade 识别 FIT 镜像走 nand_upgrade_fit，prepare_ubi 删除并
 # 重建 fit 卷与 rootfs_data（保留配置靠 sysupgrade.tgz 恢复进新
@@ -1194,6 +1212,15 @@ python3 - "${PLATFORM_SH}" <<'PYEOF'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text()
 boards = ["abt,asr3000", "cmcc,rax3000me", "cmcc,rax3000m-nand", "cmcc,xr30", "cmcc,xr30-nand", "cudy,tr3000-mod", "h3c,magic-nx30-pro", "jcg,q30-pro", "netcore,n60", "netcore,n60-pro", "nokia,ea0326gmp", "qihoo,360t7", "ruijie,ew-6000gx-pro-107m", "ruijie,rg-x30e", "ruijie,rg-x30e-pro", "ruijie,rg-x60-107m", "ruijie,rg-x60-pro", "xiaomi,mi-router-ax3000t", "xiaomi,mi-router-wr30u", "xiaomi,redmi-router-ax6000"]
+
+# 转换器写出的 board 作为安全网并入（新机型漏登记时仍能注入）；
+# .itb-board 在源码根目录，platform.sh 向上 8 级才是源码根。
+try:
+    b = (p.parents[7] / ".itb-board").read_text().strip()
+    if b and b not in boards:
+        boards.append(b)
+except OSError:
+    pass
 
 def has_board(text, b):
     return re.search(r"(?<![A-Za-z0-9_,-])" + re.escape(b) + r"(?![A-Za-z0-9_-])", text) is not None
@@ -1235,4 +1262,49 @@ for b in boards:
         print(f"ERROR: platform.sh 缺 {b} 的 fit 卷升级分支")
         sys.exit(1)
 print("platform.sh FIT 升级分支已确认:", ", ".join(boards))
+PYEOF
+
+# 跨格式互刷拦截（元数据层补洞）：fwtool metadata 只认 board 名 +
+# compat_version，同型号 bin/itb 两格式 board 相同（XR30 除外）、
+# compat 都是 1.0，LuCI/sysupgrade 会把异格式固件判 valid 直接刷，
+# 写错卷布局。NAND 机型只接受 sysupgrade.itb（FIT，magic d00dfeed），eMMC 只接受 sysupgrade.bin（tar）。
+# 注入 platform_check_image：异格式 return 1 -> validate valid=0、
+# forceable=1，LuCI 显示警告并要求勾选强制，CLI 需 -F；同格式不受影响。
+# eMMC 两台在 itb 分支也是 bin/tar，单独放行 tar、拦 FIT。
+python3 - "${PLATFORM_SH}" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+marker = "# CCWrt cross-format guard"
+guard = """# CCWrt cross-format guard
+	case "$board" in
+	cmcc,rax3000m-emmc|cmcc,xr30-emmc)
+		[ "$magic" = "d00dfeed" ] && {
+			echo "Invalid image type: eMMC device expects sysupgrade.bin (tar), not FIT/itb."
+			return 1
+		}
+		;;
+	*)
+		[ "$magic" != "d00dfeed" ] && {
+			echo "Invalid image type: this device expects sysupgrade.itb (FIT), not bin/tar. Use the U-Boot failsafe page to switch firmware format."
+			return 1
+		}
+		;;
+	esac
+"""
+if marker in s:
+    if guard not in s:
+        print("ERROR: platform.sh 已有跨格式拦截标记但内容不符，需人工核对")
+        sys.exit(1)
+    print("platform.sh 跨格式拦截已存在，跳过注入")
+else:
+    anchor = 'platform_check_image() {\n\tlocal board=$(board_name)\n\tlocal magic="$(get_magic_long "$1")"\n'
+    if s.count(anchor) != 1:
+        print("ERROR: platform.sh platform_check_image 锚点找不到或不唯一，跨格式拦截无法注入")
+        sys.exit(1)
+    s = s.replace(anchor, anchor + guard, 1)
+    p.write_text(s)
+    print("platform.sh 跨格式拦截已注入")
+if guard not in p.read_text():
+    print("ERROR: platform.sh 跨格式拦截注入后校验失败")
+    sys.exit(1)
 PYEOF
