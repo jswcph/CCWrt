@@ -30,11 +30,11 @@ UBI = {
     "netcore_n60": 117248,               # 114.5MiB
     "netcore_n60-pro": 117248,           # 114.5MiB
     "nokia_ea0326gmp": 112640,           # 110MiB
-    "qihoo_360t7": 110592,               # 108MiB
-    "ruijie_ew-6000gx-pro": 109568,      # 107MiB
+    "qihoo_360t7": 116224,               # 113.5MiB itb-113m
+    "ruijie_ew-6000gx-pro": 115712,      # 113MiB itb-113m
     "ruijie_rg-x30e": 114176,            # 111.5MiB 合并布局
     "ruijie_rg-x30e-pro": 114176,        # 111.5MiB 合并布局
-    "ruijie_rg-x60-107m": 109568,        # 107MiB
+    "ruijie_rg-x60-107m": 115712,        # 113MiB itb-113m（机型名保留，布局已扩）
     "ruijie_rg-x60-pro": 109568,         # ubi-107m 布局
     "xiaomi_mi-router-ax3000t": 114688,  # itb-112m
     "xiaomi_mi-router-wr30u": 114688,    # 112MiB
@@ -117,6 +117,8 @@ for f in files:
     t = t.replace('"mediatek,nmbm", ', "").replace(', "mediatek,nmbm"', "")
     t = re.sub(r'compatible\s*=\s*"mediatek,nmbm";\n', "", t)
     t = re.sub(r'\n\s*mediatek,nmbm;', "", t)
+    # bmt-* 是 NMBM 参数，去 nmbm 后一并删，避免残留误导/内核误读
+    t = re.sub(r'\n\s*mediatek,bmt-max-(?:ratio|reserved-blocks)\s*=\s*<[^>]*>;', "", t)
     if f == dts:
         # 锚定行首：注释里也有 compatible = "linux,ubi" 字样，不能命中
         cm = re.search(r'^\s*compatible\s*=\s*"([^"]+)"', t, re.M)
@@ -227,6 +229,23 @@ if m and "fitblk" not in m.group(1):
     s = s[:m.end(1)] + "  DEVICE_PACKAGES += fitblk\n" + s[m.end(1):]
     mk.write_text(s)
     print(f"{device} 补 DEVICE_PACKAGES += fitblk")
+# 硬校验：DTS ubi 分区大小必须与 Ai-Uboot 布局表一致。
+# 2026-12-16 实机教训：360t7/q30/nokia 等 6 台 DTS 与 U-Boot ubi 大小
+# 不一致，U-Boot 按 layout 写 UBI、内核按 DTS attach，卷表对不上不启动。
+# 以后任一机型对不上直接停编，不许静默出厂。
+if device in UBI:
+    _joined = "".join(f.read_text() for f in files)
+    _um = re.search(r'label = "ubi";\s*reg = <0x[0-9a-fA-F]+ (0x[0-9a-fA-F]+)>;', _joined)
+    if not _um:
+        sys.exit(f"ERROR: {device} DTS 找不到 ubi reg，无法核对 ubi 大小")
+    _dts_kib = int(_um.group(1), 16) // 1024
+    if _dts_kib != UBI[device]:
+        sys.exit(f"ERROR: {device} DTS ubi {_dts_kib}KiB != Ai-Uboot 布局 {UBI[device]}KiB，"
+                 "先对齐 DTS/part1 扩容再编")
+    _nc = re.sub(r"//[^\n]*", "", _joined)  # 注释里提到 nmbm 不算残留
+    if "mediatek,nmbm" in _nc or "mediatek,bmt-" in _nc:
+        sys.exit(f"ERROR: {device} DTS 仍残留 nmbm/bmt 属性，裸 NAND 映射不一致")
+    print(f"{device} ubi 大小核对通过: {_dts_kib}KiB")
 if not board:
     sys.exit(f"ERROR: {dts.name} 无 compatible，无法确定 board_name")
 # SUPPORTED_DEVICES 修正为真实 board_name，只在本机型定义块内改
