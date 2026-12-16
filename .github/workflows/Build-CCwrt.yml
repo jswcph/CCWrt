@@ -212,7 +212,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCWrt-Master-Bin-${{ steps.meta.outputs.date }}-${{ env.DEVICE }}-${{ github.run_number }}
+          name: CCWrt-Master-Bin-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
