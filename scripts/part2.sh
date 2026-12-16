@@ -398,6 +398,7 @@ CONFIG_PACKAGE_luci-app-nlbwmon
 CONFIG_PACKAGE_vsftpd
 CONFIG_PACKAGE_luci-app-accesscontrol
 CONFIG_PACKAGE_luci-theme-design
+CONFIG_PACKAGE_luci-app-design-config
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Client
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Libev_Server
 CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Shadowsocks_Rust_Client
