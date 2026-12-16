@@ -188,6 +188,90 @@ done
 # 旧首启改写脚本不许再进固件（仓库 files 里若有残留也删掉）
 rm -f "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version" \
       "${SRC_DIR}/files/etc/uci-defaults/99z-ccwrt-gdq-version"
+# LEDE 自带 default-settings 首启脚本（装成 99-default-settings）
+# 会在首启时把上面写死的 DISTRIB_REVISION / DISTRIB_DESCRIPTION
+# 改回 LEDE、把 os-release 的 OPENWRT_RELEASE 改成 "LEDE R<日期>"
+#（2026-12-16 CCWrt-New 全新刷实测显示 LEDE R26.12.16；旧 99z
+# 脚本靠文件名顺序排在它后面才没暴露）。只删它改版本显示的
+# 那几行，时区/NTP/软件源/root 密码等其余设置原样保留；
+# 删完首启不再有人覆盖写死值，保留配置（99-default-settings
+# 被 whiteout 遮蔽不执行）与全新刷两条路显示一致。
+DEFAULT_SETTINGS="${SRC_DIR}/package/lean/default-settings/files/zzz-default-settings"
+if [ ! -f "${DEFAULT_SETTINGS}" ]; then
+  echo "ERROR: 找不到 ${DEFAULT_SETTINGS}，上游 default-settings 结构可能变了"
+  exit 1
+fi
+sed -i \
+  -e '/DISTRIB_REVISION/d' \
+  -e '/DISTRIB_DESCRIPTION/d' \
+  -e '/OPENWRT_RELEASE/d' \
+  "${DEFAULT_SETTINGS}"
+# 改版本显示的行必须删净，其余关键设置必须还在，否则停编
+if grep -qE 'DISTRIB_REVISION|DISTRIB_DESCRIPTION|OPENWRT_RELEASE' "${DEFAULT_SETTINGS}"; then
+  echo "ERROR: ${DEFAULT_SETTINGS} 仍有改版本显示的行，首启会覆盖写死值"
+  exit 1
+fi
+for _expected in \
+  "set system.@system[0].timezone='CST-8'" \
+  "set system.@system[0].zonename='Asia/Shanghai'" \
+  "exit 0"
+do
+  if ! grep -qF "${_expected}" "${DEFAULT_SETTINGS}"; then
+    echo "ERROR: ${DEFAULT_SETTINGS} 缺少预期内容: ${_expected}"
+    echo "上游脚本可能已变更，检查后同步 part2 的删除规则"
+    exit 1
+  fi
+done
+echo ">>> default-settings 首启改版本显示的行已删除"
+
+# LuCI 概览“固件版本”读的是 /usr/lib/os-release 的
+# OPENWRT_RELEASE + BUILD_ID（无分隔符拼接，procd system board），
+# Argon 页脚读 NAME + VERSION + "-" + BUILD_ID；只写死
+# openwrt_release 概览仍会显示品牌+版本号+revision 重复拼接
+# 且无日期。os-release 模板同样构建时写死：OPENWRT_RELEASE
+# 写成 "<前缀>-"、BUILD_ID 写日期，概览拼出完整版号
+# "<前缀>-<YYMMDD>"；NAME 写前缀、VERSION 保留 %V，页脚显示
+# "<前缀> <版本号>-<YYMMDD>"；PRETTY_NAME 写完整版号。
+# 代价：单独读 OPENWRT_RELEASE 的地方（如 OpenClash 调试页）
+# 只看到 "<前缀>-"，属拼接设计取舍。
+OS_RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/usr/lib/os-release"
+VERSION_PREFIX="${VERSION_NAME%-${BUILD_YYMMDD}}"
+if [ ! -f "${OS_RELEASE_TEMPLATE}" ]; then
+  echo "ERROR: 找不到 ${OS_RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
+  exit 1
+fi
+for _expected in \
+  'NAME="%D"' \
+  'VERSION="%V"' \
+  'PRETTY_NAME="%D %V"' \
+  'BUILD_ID="%R"' \
+  'OPENWRT_RELEASE="%D %V %C"'
+do
+  if ! grep -qxF "${_expected}" "${OS_RELEASE_TEMPLATE}"; then
+    echo "ERROR: os-release 模板缺少预期行: ${_expected}"
+    echo "上游模板可能已变更，检查后同步 part2 的写死规则"
+    exit 1
+  fi
+done
+sed -i \
+  -e "s|^NAME=.*|NAME=\"${VERSION_PREFIX}\"|" \
+  -e "s|^PRETTY_NAME=.*|PRETTY_NAME=\"${VERSION_NAME}\"|" \
+  -e "s|^BUILD_ID=.*|BUILD_ID=\"${BUILD_YYMMDD}\"|" \
+  -e "s|^OPENWRT_RELEASE=.*|OPENWRT_RELEASE=\"${VERSION_PREFIX}-\"|" \
+  "${OS_RELEASE_TEMPLATE}"
+for _expected in \
+  "NAME=\"${VERSION_PREFIX}\"" \
+  'VERSION="%V"' \
+  "PRETTY_NAME=\"${VERSION_NAME}\"" \
+  "BUILD_ID=\"${BUILD_YYMMDD}\"" \
+  "OPENWRT_RELEASE=\"${VERSION_PREFIX}-\""
+do
+  if ! grep -qxF "${_expected}" "${OS_RELEASE_TEMPLATE}"; then
+    echo "ERROR: os-release 模板写死失败，缺少: ${_expected}"
+    exit 1
+  fi
+done
+echo ">>> os-release 版本显示已写死（概览 ${VERSION_NAME}）"
 echo ">>> 版本显示已写死进固件（${VERSION_NAME}）"
 
 
