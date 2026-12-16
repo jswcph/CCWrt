@@ -340,10 +340,17 @@ if [ "${DEVICE:-}" = "ruijie_rg-x30e" ]; then
   install -D -m 0644 "${RUIJIE_DTSI_SRC}" "${RUIJIE_DTS_DST_DIR}/mt7981b-ruijie-rg-x30e.dtsi"
   install -D -m 0644 "${RUIJIE_BASE_DTSI_SRC}" "${RUIJIE_DTS_DST_DIR}/mt7981b-ruijie-rg-x30-base.dtsi"
 
-  if ! grep -q 'define Device/ruijie_rg-x30e' "${RUIJIE_IMAGE_MK}"; then
-    cat >> "${RUIJIE_IMAGE_MK}" <<'RUIJIE_DEVICE_EOF'
+  # 镜像定义无条件替换/追加（与 RAX3000M/Me 同机制）：上游日后
+  # 新增同名定义时也不许静默改掉 SUPPORTED_DEVICES/IMAGE_SIZE/
+  # 格式，否则与另一分支同型号固件系统内互刷会被拒或错位。
+  python3 - "${RUIJIE_IMAGE_MK}" <<'PY'
+import pathlib
+import re
+import sys
 
-define Device/ruijie_rg-x30e
+path = pathlib.Path(sys.argv[1])
+device = "ruijie_rg-x30e"
+replacement = """define Device/ruijie_rg-x30e
   DEVICE_VENDOR := Ruijie
   DEVICE_MODEL := RG-X30E
   DEVICE_DTS := mt7981b-ruijie-rg-x30e
@@ -357,10 +364,38 @@ define Device/ruijie_rg-x30e
   IMAGES += factory.bin
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += ruijie_rg-x30e
-RUIJIE_DEVICE_EOF
-  fi
+endef"""
+content = path.read_text()
+pattern = re.compile(
+    r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+    re.MULTILINE | re.DOTALL,
+)
+matches = pattern.findall(content)
+if len(matches) > 1:
+    raise SystemExit("ERROR: filogic.mk 里 " + device
+                     + " 定义出现多次，拒绝处理")
+if matches:
+    content = pattern.sub(lambda _: replacement, content, count=1)
+else:
+    if not content.endswith("\n"):
+        content += "\n"
+    content += "\n" + replacement + "\n"
+target_re = re.compile(r"^TARGET_DEVICES \+= "
+                       + re.escape(device) + r"$", re.MULTILINE)
+targets = target_re.findall(content)
+if not targets:
+    content += "TARGET_DEVICES += " + device + "\n"
+elif len(targets) > 1:
+    seen = [False]
+    def keep_first(_m):
+        if seen[0]:
+            return ""
+        seen[0] = True
+        return _m.group(0)
+    content = target_re.sub(keep_first, content)
+path.write_text(content)
+print(">>> " + device + " 镜像定义已无条件替换/追加")
+PY
   RUIJIE_NETWORK="${SRC_DIR}/target/linux/mediatek/filogic/base-files/etc/board.d/02_network"
   if [ ! -f "${RUIJIE_NETWORK}" ]; then
     echo "ERROR: 找不到 02_network: ${RUIJIE_NETWORK}"
@@ -447,10 +482,17 @@ if [ "${DEVICE:-}" = "ruijie_rg-x30e-pro" ]; then
   install -D -m 0644 "${RUIJIE_PRO_DTSI_SRC}" "${RUIJIE_PRO_DTS_DST_DIR}/mt7981b-ruijie-rg-x30e-pro.dtsi"
   install -D -m 0644 "${RUIJIE_PRO_BASE_DTSI_SRC}" "${RUIJIE_PRO_DTS_DST_DIR}/mt7981b-ruijie-rg-x30-base.dtsi"
 
-  if ! grep -q 'define Device/ruijie_rg-x30e-pro' "${RUIJIE_PRO_IMAGE_MK}"; then
-    cat >> "${RUIJIE_PRO_IMAGE_MK}" <<'RUIJIE_PRO_DEVICE_EOF'
+  # 镜像定义无条件替换/追加（与 RAX3000M/Me 同机制）：上游日后
+  # 新增同名定义时也不许静默改掉 SUPPORTED_DEVICES/IMAGE_SIZE/
+  # 格式，否则与另一分支同型号固件系统内互刷会被拒或错位。
+  python3 - "${RUIJIE_PRO_IMAGE_MK}" <<'PY'
+import pathlib
+import re
+import sys
 
-define Device/ruijie_rg-x30e-pro
+path = pathlib.Path(sys.argv[1])
+device = "ruijie_rg-x30e-pro"
+replacement = """define Device/ruijie_rg-x30e-pro
   DEVICE_VENDOR := Ruijie
   DEVICE_MODEL := RG-X30E Pro
   DEVICE_DTS := mt7981b-ruijie-rg-x30e-pro
@@ -464,10 +506,38 @@ define Device/ruijie_rg-x30e-pro
   IMAGES += factory.bin
   IMAGE/factory.bin := append-ubi | check-size $$$$(IMAGE_SIZE)
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += ruijie_rg-x30e-pro
-RUIJIE_PRO_DEVICE_EOF
-  fi
+endef"""
+content = path.read_text()
+pattern = re.compile(
+    r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+    re.MULTILINE | re.DOTALL,
+)
+matches = pattern.findall(content)
+if len(matches) > 1:
+    raise SystemExit("ERROR: filogic.mk 里 " + device
+                     + " 定义出现多次，拒绝处理")
+if matches:
+    content = pattern.sub(lambda _: replacement, content, count=1)
+else:
+    if not content.endswith("\n"):
+        content += "\n"
+    content += "\n" + replacement + "\n"
+target_re = re.compile(r"^TARGET_DEVICES \+= "
+                       + re.escape(device) + r"$", re.MULTILINE)
+targets = target_re.findall(content)
+if not targets:
+    content += "TARGET_DEVICES += " + device + "\n"
+elif len(targets) > 1:
+    seen = [False]
+    def keep_first(_m):
+        if seen[0]:
+            return ""
+        seen[0] = True
+        return _m.group(0)
+    content = target_re.sub(keep_first, content)
+path.write_text(content)
+print(">>> " + device + " 镜像定义已无条件替换/追加")
+PY
   RUIJIE_PRO_NETWORK="${SRC_DIR}/target/linux/mediatek/filogic/base-files/etc/board.d/02_network"
   if [ ! -f "${RUIJIE_PRO_NETWORK}" ]; then
     echo "ERROR: 找不到 02_network: ${RUIJIE_PRO_NETWORK}"
@@ -554,10 +624,17 @@ if [ "${DEVICE:-}" = "ruijie_rg-x60-107m" ]; then
   install -D -m 0644 "${RUIJIE_X60_BASE_DTSI_SRC}" "${RUIJIE_X60_DTS_DST_DIR}/mt7986a-ruijie-rg-x60-base.dtsi"
   install -D -m 0644 "${RUIJIE_X60_UBI_DTSI_SRC}" "${RUIJIE_X60_DTS_DST_DIR}/mt7986a-ruijie-ubi-107m.dtsi"
 
-  if ! grep -q 'define Device/ruijie_rg-x60-107m' "${RUIJIE_X60_IMAGE_MK}"; then
-    cat >> "${RUIJIE_X60_IMAGE_MK}" <<'RUIJIE_X60_DEVICE_EOF'
+  # 镜像定义无条件替换/追加（与 RAX3000M/Me 同机制）：上游日后
+  # 新增同名定义时也不许静默改掉 SUPPORTED_DEVICES/IMAGE_SIZE/
+  # 格式，否则与另一分支同型号固件系统内互刷会被拒或错位。
+  python3 - "${RUIJIE_X60_IMAGE_MK}" <<'PY'
+import pathlib
+import re
+import sys
 
-define Device/ruijie_rg-x60-107m
+path = pathlib.Path(sys.argv[1])
+device = "ruijie_rg-x60-107m"
+replacement = """define Device/ruijie_rg-x60-107m
   DEVICE_VENDOR := Ruijie
   DEVICE_MODEL := RG-X60 New (107M)
   DEVICE_DTS := mt7986a-ruijie-rg-x60-107m
@@ -570,10 +647,38 @@ define Device/ruijie_rg-x60-107m
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7986-firmware mt7986-wo-firmware airoha-en8811h-firmware kmod-phy-airoha-en8811h
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += ruijie_rg-x60-107m
-RUIJIE_X60_DEVICE_EOF
-  fi
+endef"""
+content = path.read_text()
+pattern = re.compile(
+    r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+    re.MULTILINE | re.DOTALL,
+)
+matches = pattern.findall(content)
+if len(matches) > 1:
+    raise SystemExit("ERROR: filogic.mk 里 " + device
+                     + " 定义出现多次，拒绝处理")
+if matches:
+    content = pattern.sub(lambda _: replacement, content, count=1)
+else:
+    if not content.endswith("\n"):
+        content += "\n"
+    content += "\n" + replacement + "\n"
+target_re = re.compile(r"^TARGET_DEVICES \+= "
+                       + re.escape(device) + r"$", re.MULTILINE)
+targets = target_re.findall(content)
+if not targets:
+    content += "TARGET_DEVICES += " + device + "\n"
+elif len(targets) > 1:
+    seen = [False]
+    def keep_first(_m):
+        if seen[0]:
+            return ""
+        seen[0] = True
+        return _m.group(0)
+    content = target_re.sub(keep_first, content)
+path.write_text(content)
+print(">>> " + device + " 镜像定义已无条件替换/追加")
+PY
 
   python3 - "$RUIJIE_X60_NETWORK" "$RUIJIE_X60_WIFI_MAC" <<'PY'
 import pathlib
@@ -643,10 +748,17 @@ if [ "${DEVICE:-}" = "ruijie_ew-6000gx-pro" ]; then
   install -D -m 0644 "${RUIJIE_EW6000_BASE_DTSI_SRC}" "${RUIJIE_EW6000_DTS_DST_DIR}/mt7986a-ruijie-rg-x60-base.dtsi"
   install -D -m 0644 "${RUIJIE_EW6000_UBI_DTSI_SRC}" "${RUIJIE_EW6000_DTS_DST_DIR}/mt7986a-ruijie-ubi-107m.dtsi"
 
-  if ! grep -q 'define Device/ruijie_ew-6000gx-pro' "${RUIJIE_EW6000_IMAGE_MK}"; then
-    cat >> "${RUIJIE_EW6000_IMAGE_MK}" <<'RUIJIE_EW6000_DEVICE_EOF'
+  # 镜像定义无条件替换/追加（与 RAX3000M/Me 同机制）：上游日后
+  # 新增同名定义时也不许静默改掉 SUPPORTED_DEVICES/IMAGE_SIZE/
+  # 格式，否则与另一分支同型号固件系统内互刷会被拒或错位。
+  python3 - "${RUIJIE_EW6000_IMAGE_MK}" <<'PY'
+import pathlib
+import re
+import sys
 
-define Device/ruijie_ew-6000gx-pro
+path = pathlib.Path(sys.argv[1])
+device = "ruijie_ew-6000gx-pro"
+replacement = """define Device/ruijie_ew-6000gx-pro
   DEVICE_VENDOR := Ruijie
   DEVICE_MODEL := EW-6000GX Pro
   DEVICE_VARIANT := (107m)
@@ -663,10 +775,38 @@ define Device/ruijie_ew-6000gx-pro
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7986-firmware mt7986-wo-firmware airoha-en8811h-firmware kmod-phy-airoha-en8811h
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-endef
-TARGET_DEVICES += ruijie_ew-6000gx-pro
-RUIJIE_EW6000_DEVICE_EOF
-  fi
+endef"""
+content = path.read_text()
+pattern = re.compile(
+    r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+    re.MULTILINE | re.DOTALL,
+)
+matches = pattern.findall(content)
+if len(matches) > 1:
+    raise SystemExit("ERROR: filogic.mk 里 " + device
+                     + " 定义出现多次，拒绝处理")
+if matches:
+    content = pattern.sub(lambda _: replacement, content, count=1)
+else:
+    if not content.endswith("\n"):
+        content += "\n"
+    content += "\n" + replacement + "\n"
+target_re = re.compile(r"^TARGET_DEVICES \+= "
+                       + re.escape(device) + r"$", re.MULTILINE)
+targets = target_re.findall(content)
+if not targets:
+    content += "TARGET_DEVICES += " + device + "\n"
+elif len(targets) > 1:
+    seen = [False]
+    def keep_first(_m):
+        if seen[0]:
+            return ""
+        seen[0] = True
+        return _m.group(0)
+    content = target_re.sub(keep_first, content)
+path.write_text(content)
+print(">>> " + device + " 镜像定义已无条件替换/追加")
+PY
 
   python3 - "$RUIJIE_EW6000_NETWORK" "$RUIJIE_EW6000_WIFI_MAC" <<'PY'
 import pathlib
@@ -878,6 +1018,176 @@ for sub, expect in (("an7581", 2), ("an7583", 1)):
         )
     path.write_text(content.replace(old, new))
     print(f">>> {sub} 02_network 已改 lan1=WAN（{count} 处）")
+PY
+
+#=================================================
+# bin 双分支互刷契约断言（CCWrt-GDQ-Bin <-> CCWrt-Master-Bin）
+# 21 台共同机型同型号固件必须系统内互刷（保留/不保留配置）：
+# 格式同为 sysupgrade.bin（sysupgrade-tar + append-metadata）、
+# board_name（DTS compatible）与 SUPPORTED_DEVICES 一致（不一致
+# LuCI/fwtool 拒刷）、ubi 偏移/大小一致（不一致刷入后橙灯/错位；
+# eMMC 两台走 GPT kernel/rootfs 分区名）、platform.sh 升级路径
+# 一致（NAND 19 台默认 nand_do_upgrade，eMMC 2 台 emmc_do_upgrade）。
+# GDQ-Bin 钉 LEDE 19ee13283 不漂移，Master-Bin 跟 master 会漂移：
+# part1 没写死覆盖的上游定义/DTS/platform 一旦被上游改动，这里
+# 直接停编，不许静默出与另一分支不能互刷的固件。下表是两分支
+# 共同契约，改任何一行必须两分支同步改，并重新核对互刷。
+# 表列：device, board, supported, dts, image_size, kernel_in_ubi,
+# factory_bin, ubi 所在文件, ubi 偏移, ubi 大小（eMMC 为 0/0）,
+# 02_network 匹配串。
+#=================================================
+echo "==== bin 双分支互刷契约断言: ${DEVICE:-未指定} ===="
+python3 - "${SRC_DIR}" "${DEVICE:-}" <<'PY'
+import pathlib
+import re
+import sys
+
+src = pathlib.Path(sys.argv[1])
+device = sys.argv[2]
+
+TABLE = {
+    "abt_asr3000": ("abt,asr3000", "abt,asr3000", "mt7981b-abt-asr3000", "", 1, 0, "mt7981b-abt-asr3000.dts", 0x580000, 0x7000000, "abt,asr3000"),
+    "cmcc_rax3000m-emmc": ("cmcc,rax3000m-emmc", "cmcc,rax3000m-emmc", "mt7981b-cmcc-rax3000m-emmc", "", 0, 0, "mt7981b-cmcc-rax3000m-emmc.dts", 0, 0, "cmcc,rax3000m*"),
+    "cmcc_rax3000m-nand": ("cmcc,rax3000m-nand", "cmcc,rax3000m-nand", "mt7981b-cmcc-rax3000m-nand", "114688k", 1, 1, "mt7981b-cmcc-rax3000m-nand.dts", 0x580000, 0x7200000, "cmcc,rax3000m*"),
+    "cmcc_rax3000me-nand": ("cmcc,rax3000me", "cmcc,rax3000me", "mt7981b-cmcc-rax3000me", "114688k", 1, 1, "mt7981b-cmcc-rax3000me.dts", 0x580000, 0x7200000, "cmcc,rax3000m*"),
+    "cmcc_xr30-emmc": ("cmcc,xr30-emmc", "cmcc,xr30-emmc", "mt7981b-cmcc-xr30-emmc", "", 0, 0, "mt7981b-cmcc-xr30-emmc.dts", 0, 0, "cmcc,xr30-emmc"),
+    "cmcc_xr30-nand": ("cmcc,xr30-nand", "cmcc,xr30-nand", "mt7981b-cmcc-xr30-nand", "116736k", 1, 1, "mt7981b-cmcc-xr30-nand.dts", 0x580000, 0x7200000, "cmcc,xr30-nand"),
+    "cudy_tr3000-mod": ("cudy,tr3000-mod", "cudy,tr3000-mod", "mt7981b-cudy-tr3000-mod", "", 1, 0, "mt7981b-cudy-tr3000-mod.dts", 0x5c0000, 0x7000000, "cudy,tr3000*"),
+    "h3c_magic-nx30-pro": ("h3c,magic-nx30-pro", "h3c,magic-nx30-pro", "mt7981b-h3c-magic-nx30-pro", "65536k", 1, 0, "mt7981b-h3c-magic-nx30-pro.dts", 0x580000, 0x7000000, "h3c,magic-nx30-pro"),
+    "jcg_q30-pro": ("jcg,q30-pro", "jcg,q30-pro", "mt7981b-jcg-q30-pro", "", 1, 0, "mt7981b-jcg-q30-pro.dts", 0x580000, 0x7000000, "jcg,q30-pro"),
+    "netcore_n60": ("netcore,n60", "netcore,n60", "mt7986a-netcore-n60", "", 1, 0, "mt7986a-netcore-n60.dts", 0x580000, 0x7280000, "netcore,n60"),
+    "netcore_n60-pro": ("netcore,n60-pro", "netcore,n60-pro", "mt7986a-netcore-n60-pro", "", 1, 0, "mt7986a-netcore-n60-pro.dts", 0x580000, 0x7280000, "netcore,n60-pro"),
+    "nokia_ea0326gmp": ("nokia,ea0326gmp", "nokia,ea0326gmp", "mt7981b-nokia-ea0326gmp", "", 1, 0, "mt7981b-nokia-ea0326gmp.dts", 0x980000, 0x7680000, "nokia,ea0326gmp"),
+    "qihoo_360t7": ("qihoo,360t7", "qihoo,360t7", "mt7981b-qihoo-360t7", "", 1, 0, "mt7981b-qihoo-360t7.dts", 0x580000, 0x6c00000, "qihoo,360t7"),
+    "ruijie_ew-6000gx-pro": ("ruijie,ew-6000gx-pro-107m", "ruijie,ew-6000gx-pro-107m ruijie,rg-x60-new-107m", "mt7986a-ruijie-ew-6000gx-pro-107m", "109568k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x6b00000, "ruijie,ew-6000gx-pro*"),
+    "ruijie_rg-x30e": ("ruijie,rg-x30e", "ruijie,rg-x30e", "mt7981b-ruijie-rg-x30e", "112640k", 1, 1, "mt7981b-ruijie-rg-x30e.dts", 0x880000, 0x6f80000, "ruijie,rg-x30e"),
+    "ruijie_rg-x30e-pro": ("ruijie,rg-x30e-pro", "ruijie,rg-x30e-pro", "mt7981b-ruijie-rg-x30e-pro", "112640k", 1, 1, "mt7981b-ruijie-rg-x30e-pro.dts", 0x880000, 0x6f80000, "ruijie,rg-x30e-pro"),
+    "ruijie_rg-x60-107m": ("ruijie,rg-x60-107m", "ruijie,rg-x60 ruijie,rg-x60-107m", "mt7986a-ruijie-rg-x60-107m", "109568k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x6b00000, "ruijie,rg-x60-107m"),
+    "ruijie_rg-x60-pro": ("ruijie,rg-x60-pro", "ruijie,rg-x60-pro", "mt7986a-ruijie-rg-x60-pro", "", 0, 0, "mt7986a-ruijie-rg-x60-pro.dts", 0x680000, 0x6b00000, "ruijie,rg-x60-pro"),
+    "xiaomi_mi-router-ax3000t": ("xiaomi,mi-router-ax3000t", "xiaomi,mi-router-ax3000t", "mt7981b-xiaomi-ax3000t", "", 1, 0, "mt7981b-xiaomi_mi-router.dtsi", 0x600000, 0x7000000, "xiaomi,mi-router-ax3000t"),
+    "xiaomi_mi-router-wr30u": ("xiaomi,mi-router-wr30u", "xiaomi,mi-router-wr30u", "mt7981b-xiaomi-wr30u", "", 1, 0, "mt7981b-xiaomi_mi-router.dtsi", 0x600000, 0x7000000, "xiaomi,mi-router-wr30u"),
+    "xiaomi_redmi-router-ax6000": ("xiaomi,redmi-router-ax6000", "xiaomi,redmi-router-ax6000", "mt7986a-xiaomi-redmi-router-ax6000", "", 1, 0, "mt7986a-xiaomi-redmi-router-ax6000.dts", 0x600000, 0x6e00000, "xiaomi,redmi-router-ax6000"),
+}
+
+if device not in TABLE:
+    print(">>> 非 bin 双分支共同机型，跳过互刷契约断言: " + device)
+    raise SystemExit(0)
+
+(board, supported, dts, image_size, kernel_in_ubi, factory_bin,
+ ubi_file, ubi_off, ubi_size, net_pattern) = TABLE[device]
+errors = []
+
+def check(cond, msg):
+    if not cond:
+        errors.append(msg)
+
+def field(block, name):
+    m = re.search(r"^\s*" + re.escape(name) + r"\s*:=\s*(\S.*?)\s*$", block, re.M)
+    return m.group(1) if m else ""
+
+# --- 镜像定义（filogic.mk，本机型块） ---
+image_mk = src / "target/linux/mediatek/image/filogic.mk"
+check(image_mk.is_file(), "找不到 " + str(image_mk))
+mk = image_mk.read_text() if image_mk.is_file() else ""
+blocks = re.findall(r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+                    mk, re.M | re.S)
+check(len(blocks) == 1, "filogic.mk 里 %s 定义出现 %d 次" % (device, len(blocks)))
+block = blocks[0] if blocks else ""
+check(len(re.findall(r"^TARGET_DEVICES \+= " + re.escape(device) + r"$",
+                     mk, re.M)) == 1, device + " 的 TARGET_DEVICES 行数不对")
+check(field(block, "DEVICE_DTS").split()[0:1] == [dts],
+      "DEVICE_DTS=%r，契约 %r" % (field(block, "DEVICE_DTS"), dts))
+got_supported = field(block, "SUPPORTED_DEVICES") or device.replace("_", ",")
+check(got_supported == supported,
+      "SUPPORTED_DEVICES=%r，契约 %r（不一致另一分支 LuCI 拒刷）"
+      % (got_supported, supported))
+check(field(block, "IMAGE_SIZE") == image_size,
+      "IMAGE_SIZE=%r，契约 %r" % (field(block, "IMAGE_SIZE"), image_size))
+check((1 if field(block, "KERNEL_IN_UBI") == "1" else 0) == kernel_in_ubi,
+      "KERNEL_IN_UBI=%r，契约 %d" % (field(block, "KERNEL_IN_UBI"), kernel_in_ubi))
+check(field(block, "IMAGE/sysupgrade.bin")
+      == "sysupgrade-tar | append-metadata",
+      "IMAGE/sysupgrade.bin=%r，契约 sysupgrade-tar | append-metadata"
+      % field(block, "IMAGE/sysupgrade.bin"))
+check((1 if "IMAGES += factory.bin" in block else 0) == factory_bin,
+      "factory.bin 有无与契约不符（契约 %d）" % factory_bin)
+for banned in ("sysupgrade.itb", "fitblk", "UBOOTENV_IN_UBI",
+               "DEVICE_COMPAT_VERSION", "append-kernel"):
+    check(banned not in block, "定义里出现禁用项 " + banned)
+
+# --- DTS：compatible（board_name）+ ubi 最终偏移/大小 + NMBM ---
+dts_dir = src / "target/linux/mediatek/dts"
+main_dts = dts_dir / (dts + ".dts")
+check(main_dts.is_file(), "找不到 DTS " + str(main_dts))
+main_text = main_dts.read_text() if main_dts.is_file() else ""
+m = re.search(r'compatible\s*=\s*"([^"]+)"', main_text)
+check(bool(m) and m.group(1) == board,
+      "DTS compatible=%r，契约 board %r" % (m.group(1) if m else None, board))
+
+def include_chain(start):
+    seen, stack = [], [start]
+    while stack:
+        cur = stack.pop()
+        if cur in seen or not cur.is_file():
+            continue
+        seen.append(cur)
+        for inc in re.findall(r'#include\s+"([^"]+)"',
+                              cur.read_text(errors="replace")):
+            cand = dts_dir / inc
+            if not cand.is_file():
+                cand = dts_dir / pathlib.Path(inc).name
+            stack.append(cand)
+    return seen
+
+if ubi_size:
+    ubi_path = dts_dir / ubi_file
+    check(ubi_path.is_file(), "找不到 ubi 所在 DTS " + str(ubi_path))
+    ubi_text = ubi_path.read_text() if ubi_path.is_file() else ""
+    regs = re.findall(r'label\s*=\s*"ubi";\s*reg\s*=\s*'
+                      r'<(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)>', ubi_text)
+    check(len(regs) == 1 and int(regs[0][0], 16) == ubi_off
+          and int(regs[0][1], 16) == ubi_size,
+          "ubi reg=%r，契约 <0x%x 0x%x>（不一致互刷错位/橙灯）"
+          % (regs, ubi_off, ubi_size))
+    chain_text = "\n".join(p.read_text(errors="replace")
+                           for p in include_chain(main_dts))
+    check("mediatek,nmbm" in chain_text,
+          "DTS 链里没有 mediatek,nmbm，bin/NMBM 布局被上游改了")
+else:
+    check("root=PARTLABEL=rootfs" in main_text,
+          "eMMC DTS 缺 root=PARTLABEL=rootfs，GPT rootfs 分区约定被改")
+
+# --- platform.sh 升级路径 + 02_network 默认网口 ---
+platform = (src / "target/linux/mediatek/filogic/base-files"
+            / "lib/upgrade/platform.sh")
+check(platform.is_file(), "找不到 " + str(platform))
+plat = platform.read_text() if platform.is_file() else ""
+check("REQUIRE_IMAGE_METADATA=1" in plat,
+      "platform.sh 缺 REQUIRE_IMAGE_METADATA=1")
+board_re = re.escape(board) + r"(?![-a-z0-9])"
+if ubi_size:
+    check(not re.search(board_re, plat),
+          "NAND 机型 %s 被 platform.sh 特殊分支命中，升级路径漂移" % board)
+else:
+    check(bool(re.search(board_re, plat)) and "emmc_do_upgrade" in plat
+          and 'CI_KERNPART="kernel"' in plat
+          and 'CI_ROOTPART="rootfs"' in plat,
+          "eMMC 机型 %s 不在 platform.sh 的 emmc_do_upgrade 分支" % board)
+network = (src / "target/linux/mediatek/filogic/base-files"
+           / "etc/board.d/02_network")
+check(network.is_file(), "找不到 " + str(network))
+net = network.read_text() if network.is_file() else ""
+check(bool(re.search(re.escape(net_pattern) + r"(?=[)|\\])", net)),
+      "02_network 里没有 %s 的网口定义（不保留配置时默认网口漂移）"
+      % net_pattern)
+
+if errors:
+    for e in errors:
+        print("ERROR: bin 互刷契约断言失败 [%s]: %s" % (device, e))
+    raise SystemExit(1)
+print(">>> bin 互刷契约断言通过: %s board=%s supported=%s ubi=%s"
+      % (device, board, supported,
+         ("0x%x+0x%x" % (ubi_off, ubi_size)) if ubi_size else "eMMC GPT"))
 PY
 
 #=================================================
@@ -1392,4 +1702,43 @@ if not default_ok:
     sys.exit(1)
 print("platform.sh bin 升级分支已确认（默认 nand_do_upgrade，无 fit 分支）:",
       ", ".join(boards))
+PYEOF
+
+# 跨格式互刷拦截（元数据层补洞）：fwtool metadata 只认 board 名 +
+# compat_version，同型号 bin/itb 两格式 board 相同（XR30 除外）、
+# compat 都是 1.0，LuCI/sysupgrade 会把异格式固件判 valid 直接刷，
+# 写错卷布局。全部机型只接受 sysupgrade.bin（tar），不接受 sysupgrade.itb（FIT）。
+# 注入 platform_check_image：异格式 return 1 -> validate valid=0、
+# forceable=1，LuCI 显示警告并要求勾选强制，CLI 需 -F；同格式不受影响。
+# eMMC 两台在 itb 分支也是 bin/tar，单独放行 tar、拦 FIT。
+python3 - "${PLATFORM_SH}" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); s = p.read_text()
+marker = "# CCWrt cross-format guard"
+guard = """# CCWrt cross-format guard
+	case "$board" in
+	*)
+		[ "$magic" = "d00dfeed" ] && {
+			echo "Invalid image type: this device expects sysupgrade.bin (tar), not FIT/itb. Use the U-Boot failsafe page to switch firmware format."
+			return 1
+		}
+		;;
+	esac
+"""
+if marker in s:
+    if guard not in s:
+        print("ERROR: platform.sh 已有跨格式拦截标记但内容不符，需人工核对")
+        sys.exit(1)
+    print("platform.sh 跨格式拦截已存在，跳过注入")
+else:
+    anchor = 'platform_check_image() {\n\tlocal board=$(board_name)\n\tlocal magic="$(get_magic_long "$1")"\n'
+    if s.count(anchor) != 1:
+        print("ERROR: platform.sh platform_check_image 锚点找不到或不唯一，跨格式拦截无法注入")
+        sys.exit(1)
+    s = s.replace(anchor, anchor + guard, 1)
+    p.write_text(s)
+    print("platform.sh 跨格式拦截已注入")
+if guard not in p.read_text():
+    print("ERROR: platform.sh 跨格式拦截注入后校验失败")
+    sys.exit(1)
 PYEOF

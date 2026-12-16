@@ -194,8 +194,15 @@ rm -f "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version" \
 #（2026-12-16 CCWrt-New（现 CCWrt-Master-Bin）全新刷实测显示 LEDE R26.12.16；旧 99z
 # 脚本靠文件名顺序排在它后面才没暴露）。只删它改版本显示的
 # 那几行，时区/NTP/软件源/root 密码等其余设置原样保留；
-# 删完首启不再有人覆盖写死值，保留配置（99-default-settings
-# 被 whiteout 遮蔽不执行）与全新刷两条路显示一致。
+# 删完首启不再有人覆盖写死值，保留配置（keep 时 uci-defaults
+# 全部重跑，见下）与全新刷两条路显示一致。
+# 时区/zonename/NTP 行一并删除：99-default-settings 无 marker，
+# keep 升级时 uci-defaults 全部重跑（新 overlay + sysupgrade.tgz，
+# 旧 whiteout 不随备份），不删会把用户改过的时区/NTP 重置回默认。
+# 默认值改由 files/etc/uci-defaults/99-custom-settings 的 marker
+# 预置写入（CST-8/Asia/Shanghai + 同一份 NTP 列表），全新刷不变，
+# 已有用户 marker 已存在、现值原样保留。其余行（软件源/root 空密码
+# 兜底/dnsmasq/firewall.user 清理）保留，每次升级对新 rom 文件仍需执行。
 DEFAULT_SETTINGS="${SRC_DIR}/package/lean/default-settings/files/zzz-default-settings"
 if [ ! -f "${DEFAULT_SETTINGS}" ]; then
   echo "ERROR: 找不到 ${DEFAULT_SETTINGS}，上游 default-settings 结构可能变了"
@@ -205,15 +212,17 @@ sed -i \
   -e '/DISTRIB_REVISION/d' \
   -e '/DISTRIB_DESCRIPTION/d' \
   -e '/OPENWRT_RELEASE/d' \
+  -e '/system\.@system\[0\]\.timezone/d' \
+  -e '/system\.@system\[0\]\.zonename/d' \
+  -e '/system\.ntp\.server/d' \
   "${DEFAULT_SETTINGS}"
 # 改版本显示的行必须删净，其余关键设置必须还在，否则停编
-if grep -qE 'DISTRIB_REVISION|DISTRIB_DESCRIPTION|OPENWRT_RELEASE' "${DEFAULT_SETTINGS}"; then
+if grep -qE 'DISTRIB_REVISION|DISTRIB_DESCRIPTION|OPENWRT_RELEASE|system\.@system\[0\]\.timezone|system\.@system\[0\]\.zonename|system\.ntp\.server' "${DEFAULT_SETTINGS}"; then
   echo "ERROR: ${DEFAULT_SETTINGS} 仍有改版本显示的行，首启会覆盖写死值"
   exit 1
 fi
 for _expected in \
-  "set system.@system[0].timezone='CST-8'" \
-  "set system.@system[0].zonename='Asia/Shanghai'" \
+  "check_signature" \
   "exit 0"
 do
   if ! grep -qF "${_expected}" "${DEFAULT_SETTINGS}"; then
