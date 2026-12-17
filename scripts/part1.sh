@@ -637,7 +637,7 @@ replacement = """define Device/ruijie_rg-x60-107m
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 109568k
+  IMAGE_SIZE := 113664k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7986-firmware mt7986-wo-firmware airoha-en8811h-firmware kmod-phy-airoha-en8811h
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -765,7 +765,7 @@ replacement = """define Device/ruijie_ew-6000gx-pro
   UBINIZE_OPTS := -E 5
   BLOCKSIZE := 128k
   PAGESIZE := 2048
-  IMAGE_SIZE := 109568k
+  IMAGE_SIZE := 113664k
   KERNEL_IN_UBI := 1
   DEVICE_PACKAGES := kmod-mt7986-firmware mt7986-wo-firmware airoha-en8811h-firmware kmod-phy-airoha-en8811h
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
@@ -953,7 +953,7 @@ case "${DEVICE:-}" in
     ;;
 
   #---------------- Nokia EA0326GMP: ubi 扩容 ----------------
-  # 分区表：删除 Aos-net / bvasPlugin，ubi 改为 0x980000 / 0x7680000
+  # 分区表：删除 Aos-net / bvasPlugin，ubi 改为 0x980000 / 0x6e00000（Ai-Uboot bin-110m 112640KiB；旧值超出 Ai 布局）
   nokia_ea0326gmp)
     NOKIA_DTS="$(find "${SRC_DIR}/target/linux/mediatek" -type f -name '*nokia-ea0326gmp*.dts' 2>/dev/null | head -n1)"
     if [ -z "${NOKIA_DTS}" ] || [ ! -f "${NOKIA_DTS}" ]; then
@@ -967,12 +967,12 @@ case "${DEVICE:-}" in
     perl -0pi -e 's/[ \t]*partition\@[0-9a-fA-F]+ \{\s*label = "(?:Aos-net|bvasPlugin)";.*?\};\n(?:[ \t]*\n)?//gs' "${NOKIA_DTS}"
 
     # 2) 按 label 改写 ubi：节点名、compatible、reg
-    perl -0pi -e 's/partition\@[0-9a-fA-F]+ \{(\s*)(?:compatible = "linux,ubi";\s*)?label = "ubi";(\s*)reg = <[^>]*>;/partition\@980000 {$1compatible = "linux,ubi";$1label = "ubi";$2reg = <0x980000 0x7680000>;/' "${NOKIA_DTS}"
+    perl -0pi -e 's/partition\@[0-9a-fA-F]+ \{(\s*)(?:compatible = "linux,ubi";\s*)?label = "ubi";(\s*)reg = <[^>]*>;/partition\@980000 {$1compatible = "linux,ubi";$1label = "ubi";$2reg = <0x980000 0x6e00000>;/' "${NOKIA_DTS}"
 
     echo ">>> 补丁后的分区信息："
     grep -n -E 'partition@|label =|compatible = "linux,ubi"|reg = <0x' "${NOKIA_DTS}"
 
-    grep -q 'reg = <0x980000 0x7680000>;' "${NOKIA_DTS}" \
+    grep -q 'reg = <0x980000 0x6e00000>;' "${NOKIA_DTS}" \
       || { echo "ERROR: Nokia ubi 大小未修改成功"; exit 1; }
     grep -q 'compatible = "linux,ubi";' "${NOKIA_DTS}" \
       || { echo "ERROR: Nokia ubi 缺少 compatible"; exit 1; }
@@ -982,6 +982,87 @@ case "${DEVICE:-}" in
     [ "$(grep -c 'partition@980000' "${NOKIA_DTS}")" -eq 1 ] \
       || { echo "ERROR: partition@980000 节点数量不是 1"; exit 1; }
     echo ">>> Nokia EA0326GMP ubi 扩容完成"
+    ;;
+
+  #---------------- ASR3000 / Q30 Pro: ubi 112M -> 110.5M 对齐 Ai-Uboot ----------------
+  # Ai-Uboot bin-110m ubi=113152KiB(0x6e80000)，上游 DTS 写 0x7000000(112MiB)，
+  # 大 1536KiB：U-Boot 按 110.5M 写、内核按 112M attach，卷表对不上不启动。
+  # 与 GDQ-itb/Empty-itb 同值；bin 保留 mediatek,nmbm，不动 NMBM 属性。
+  abt_asr3000|jcg_q30-pro)
+    if [ "${DEVICE}" = "abt_asr3000" ]; then
+      UBI_DTS="${SRC_DIR}/target/linux/mediatek/dts/mt7981b-abt-asr3000.dts"
+    else
+      UBI_DTS="${SRC_DIR}/target/linux/mediatek/dts/mt7981b-jcg-q30-pro.dts"
+    fi
+    [ -f "${UBI_DTS}" ] || { echo "ERROR: 找不到 ${UBI_DTS}"; exit 1; }
+    echo "==== 补丁：${DEVICE} ubi 对齐 Ai-Uboot bin-110m (0x6e80000) ===="
+    perl -0pi -e 's/(label = "ubi";\s*reg = <0x0*580000 )0x[0-9a-fA-F]+(>;)/${1}0x6e80000${2}/' "${UBI_DTS}"
+    grep -q 'reg = <0x0*580000 0x6e80000>;' "${UBI_DTS}" \
+      || { echo "ERROR: ${DEVICE} ubi 对齐未生效"; exit 1; }
+    echo ">>> ${DEVICE} ubi 对齐完成"
+    ;;
+
+  #---------------- 360T7: ubi 108M -> 113.5M 对齐 Ai-Uboot ----------------
+  # Ai-Uboot bin-113m 把 stock config/factory/log 合并进 ubi=116224KiB
+  # (0x7180000)，上游 DTS ubi 仍 0x6c00000 且留有三个尾分区，必须删。
+  # 与 GDQ-itb/Empty-itb 同值；bin 保留 mediatek,nmbm，不动 NMBM 属性。
+  qihoo_360t7)
+    UBI_DTS="${SRC_DIR}/target/linux/mediatek/dts/mt7981b-qihoo-360t7.dts"
+    [ -f "${UBI_DTS}" ] || { echo "ERROR: 找不到 ${UBI_DTS}"; exit 1; }
+    echo "==== 补丁：360T7 ubi 对齐 Ai-Uboot bin-113m (0x7180000) ===="
+    perl -0pi -e 's/(label = "ubi";\s*reg = <0x0*580000 )0x[0-9a-fA-F]+(>;)/${1}0x7180000${2}/' "${UBI_DTS}"
+    perl -0pi -e 's/[ \t]*partition\@[0-9a-fA-F]+ \{\s*label = "(?:config|factory|log)";.*?\};\n//gs' "${UBI_DTS}"
+    grep -q 'reg = <0x0*580000 0x7180000>;' "${UBI_DTS}" \
+      || { echo "ERROR: 360T7 ubi 对齐未生效"; exit 1; }
+    if grep -q -E 'label = "(config|factory|log)"' "${UBI_DTS}"; then
+      echo "ERROR: 360T7 尾分区未删除干净"; exit 1
+    fi
+    echo ">>> 360T7 ubi 对齐完成"
+    ;;
+esac
+
+#=================================================
+# Ai-Uboot 对齐机型 IMAGE_SIZE 上限（ubi - 2MiB 坏块余量，
+# 与 itb 转换器同一惯例）：上游定义无 IMAGE_SIZE 的四台在此
+# 锚定本机型块注入/改写，EW/X60 的上限在各自注入定义里。
+# 下方互刷契约表断言最终值，两 bin 分支必须一致。
+#=================================================
+case "${DEVICE:-}" in
+  abt_asr3000|jcg_q30-pro|nokia_ea0326gmp|qihoo_360t7)
+    python3 - "${SRC_DIR}/target/linux/mediatek/image/filogic.mk" "${DEVICE}" <<'PYEOF'
+import pathlib
+import re
+import sys
+
+path = pathlib.Path(sys.argv[1])
+device = sys.argv[2]
+CAP = {
+    "abt_asr3000": "111104k",    # ubi 113152k - 2048k
+    "jcg_q30-pro": "111104k",    # ubi 113152k - 2048k
+    "nokia_ea0326gmp": "110592k",  # ubi 112640k - 2048k
+    "qihoo_360t7": "114176k",    # ubi 116224k - 2048k
+}
+if not path.is_file():
+    raise SystemExit("ERROR: 找不到 " + str(path))
+content = path.read_text()
+pattern = re.compile(r"^define Device/" + re.escape(device) + r"\n.*?^endef$",
+                     re.MULTILINE | re.DOTALL)
+blocks = pattern.findall(content)
+if len(blocks) != 1:
+    raise SystemExit("ERROR: filogic.mk 里 %s 定义出现 %d 次，拒绝处理"
+                     % (device, len(blocks)))
+block = blocks[0]
+if re.search(r"^\s*IMAGE_SIZE\s*:=", block, re.M):
+    new_block, n = re.subn(r"^\s*IMAGE_SIZE\s*:=.*$",
+                           "  IMAGE_SIZE := " + CAP[device], block,
+                           count=1, flags=re.M)
+    if n != 1:
+        raise SystemExit("ERROR: %s IMAGE_SIZE 改写失败" % device)
+else:
+    new_block = block[:-len("endef")] + "  IMAGE_SIZE := " + CAP[device] + "\nendef"
+path.write_text(content.replace(block, new_block, 1))
+print(">>> %s IMAGE_SIZE 上限 %s（ubi-2MiB）" % (device, CAP[device]))
+PYEOF
     ;;
 esac
 
@@ -1011,7 +1092,7 @@ src = pathlib.Path(sys.argv[1])
 device = sys.argv[2]
 
 TABLE = {
-    "abt_asr3000": ("abt,asr3000", "abt,asr3000", "mt7981b-abt-asr3000", "", 1, 0, "mt7981b-abt-asr3000.dts", 0x580000, 0x7000000, "abt,asr3000"),
+    "abt_asr3000": ("abt,asr3000", "abt,asr3000", "mt7981b-abt-asr3000", "111104k", 1, 0, "mt7981b-abt-asr3000.dts", 0x580000, 0x6e80000, "abt,asr3000"),
     "cmcc_rax3000m-emmc": ("cmcc,rax3000m-emmc", "cmcc,rax3000m-emmc", "mt7981b-cmcc-rax3000m-emmc", "", 0, 0, "mt7981b-cmcc-rax3000m-emmc.dts", 0, 0, "cmcc,rax3000m*"),
     "cmcc_rax3000m-nand": ("cmcc,rax3000m-nand", "cmcc,rax3000m-nand", "mt7981b-cmcc-rax3000m-nand", "114688k", 1, 1, "mt7981b-cmcc-rax3000m-nand.dts", 0x580000, 0x7200000, "cmcc,rax3000m*"),
     "cmcc_rax3000me-nand": ("cmcc,rax3000me", "cmcc,rax3000me", "mt7981b-cmcc-rax3000me", "114688k", 1, 1, "mt7981b-cmcc-rax3000me.dts", 0x580000, 0x7200000, "cmcc,rax3000m*"),
@@ -1019,15 +1100,15 @@ TABLE = {
     "cmcc_xr30-nand": ("cmcc,xr30-nand", "cmcc,xr30-nand", "mt7981b-cmcc-xr30-nand", "116736k", 1, 1, "mt7981b-cmcc-xr30-nand.dts", 0x580000, 0x7200000, "cmcc,xr30-nand"),
     "cudy_tr3000-mod": ("cudy,tr3000-mod", "cudy,tr3000-mod", "mt7981b-cudy-tr3000-mod", "", 1, 0, "mt7981b-cudy-tr3000-mod.dts", 0x5c0000, 0x7000000, "cudy,tr3000*"),
     "h3c_magic-nx30-pro": ("h3c,magic-nx30-pro", "h3c,magic-nx30-pro", "mt7981b-h3c-magic-nx30-pro", "65536k", 1, 0, "mt7981b-h3c-magic-nx30-pro.dts", 0x580000, 0x7000000, "h3c,magic-nx30-pro"),
-    "jcg_q30-pro": ("jcg,q30-pro", "jcg,q30-pro", "mt7981b-jcg-q30-pro", "", 1, 0, "mt7981b-jcg-q30-pro.dts", 0x580000, 0x7000000, "jcg,q30-pro"),
+    "jcg_q30-pro": ("jcg,q30-pro", "jcg,q30-pro", "mt7981b-jcg-q30-pro", "111104k", 1, 0, "mt7981b-jcg-q30-pro.dts", 0x580000, 0x6e80000, "jcg,q30-pro"),
     "netcore_n60": ("netcore,n60", "netcore,n60", "mt7986a-netcore-n60", "", 1, 0, "mt7986a-netcore-n60.dts", 0x580000, 0x7280000, "netcore,n60"),
     "netcore_n60-pro": ("netcore,n60-pro", "netcore,n60-pro", "mt7986a-netcore-n60-pro", "", 1, 0, "mt7986a-netcore-n60-pro.dts", 0x580000, 0x7280000, "netcore,n60-pro"),
-    "nokia_ea0326gmp": ("nokia,ea0326gmp", "nokia,ea0326gmp", "mt7981b-nokia-ea0326gmp", "", 1, 0, "mt7981b-nokia-ea0326gmp.dts", 0x980000, 0x7680000, "nokia,ea0326gmp"),
-    "qihoo_360t7": ("qihoo,360t7", "qihoo,360t7", "mt7981b-qihoo-360t7", "", 1, 0, "mt7981b-qihoo-360t7.dts", 0x580000, 0x6c00000, "qihoo,360t7"),
-    "ruijie_ew-6000gx-pro": ("ruijie,ew-6000gx-pro-107m", "ruijie,ew-6000gx-pro-107m ruijie,rg-x60-new-107m", "mt7986a-ruijie-ew-6000gx-pro-107m", "109568k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x6b00000, "ruijie,ew-6000gx-pro*"),
+    "nokia_ea0326gmp": ("nokia,ea0326gmp", "nokia,ea0326gmp", "mt7981b-nokia-ea0326gmp", "110592k", 1, 0, "mt7981b-nokia-ea0326gmp.dts", 0x980000, 0x6e00000, "nokia,ea0326gmp"),
+    "qihoo_360t7": ("qihoo,360t7", "qihoo,360t7", "mt7981b-qihoo-360t7", "114176k", 1, 0, "mt7981b-qihoo-360t7.dts", 0x580000, 0x7180000, "qihoo,360t7"),
+    "ruijie_ew-6000gx-pro": ("ruijie,ew-6000gx-pro-107m", "ruijie,ew-6000gx-pro-107m ruijie,rg-x60-new-107m", "mt7986a-ruijie-ew-6000gx-pro-107m", "113664k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x7100000, "ruijie,ew-6000gx-pro*"),
     "ruijie_rg-x30e": ("ruijie,rg-x30e", "ruijie,rg-x30e", "mt7981b-ruijie-rg-x30e", "112640k", 1, 1, "mt7981b-ruijie-rg-x30e.dts", 0x880000, 0x6f80000, "ruijie,rg-x30e"),
     "ruijie_rg-x30e-pro": ("ruijie,rg-x30e-pro", "ruijie,rg-x30e-pro", "mt7981b-ruijie-rg-x30e-pro", "112640k", 1, 1, "mt7981b-ruijie-rg-x30e-pro.dts", 0x880000, 0x6f80000, "ruijie,rg-x30e-pro"),
-    "ruijie_rg-x60-107m": ("ruijie,rg-x60-107m", "ruijie,rg-x60 ruijie,rg-x60-107m", "mt7986a-ruijie-rg-x60-107m", "109568k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x6b00000, "ruijie,rg-x60-107m"),
+    "ruijie_rg-x60-107m": ("ruijie,rg-x60-107m", "ruijie,rg-x60 ruijie,rg-x60-107m", "mt7986a-ruijie-rg-x60-107m", "113664k", 1, 0, "mt7986a-ruijie-ubi-107m.dtsi", 0x680000, 0x7100000, "ruijie,rg-x60-107m"),
     "ruijie_rg-x60-pro": ("ruijie,rg-x60-pro", "ruijie,rg-x60-pro", "mt7986a-ruijie-rg-x60-pro", "", 0, 0, "mt7986a-ruijie-rg-x60-pro.dts", 0x680000, 0x6b00000, "ruijie,rg-x60-pro"),
     "xiaomi_mi-router-ax3000t": ("xiaomi,mi-router-ax3000t", "xiaomi,mi-router-ax3000t", "mt7981b-xiaomi-ax3000t", "", 1, 0, "mt7981b-xiaomi_mi-router.dtsi", 0x600000, 0x7000000, "xiaomi,mi-router-ax3000t"),
     "xiaomi_mi-router-wr30u": ("xiaomi,mi-router-wr30u", "xiaomi,mi-router-wr30u", "mt7981b-xiaomi-wr30u", "", 1, 0, "mt7981b-xiaomi_mi-router.dtsi", 0x600000, 0x7000000, "xiaomi,mi-router-wr30u"),
