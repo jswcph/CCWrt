@@ -1,9 +1,10 @@
+// Ai-Uboot bin-113m: ubi 115712KiB (0x7100000)。文件名保留 107m 历史名，内容已扩；bin 保留 mediatek,nmbm。
 // SPDX-License-Identifier: (GPL-2.0 OR MIT)
 
 &partitions {
 	partition@680000 {
 		label = "ubi";
-		reg = <0x680000 0x6b00000>;
+		reg = <0x680000 0x7100000>;
 	};
 };
 
