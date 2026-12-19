@@ -1,0 +1,29 @@
+#!/bin/sh
+# 跨分支保留配置互刷清理（CCWrt-Master-Bin <-> CCWrt-Master-Empty-Bin 同型号同格式）：
+# 对面分支/用户自装插件的 /etc/config/* 会随 sysupgrade.tgz 恢复为
+# 孤儿 UCI——保留不动，刷回去时插件配置还在（往返不丢）。
+# 只清两类会真出问题的残留：
+# 1) /etc/rc.d 里指向已不存在 init 脚本的悬空启用链接（开机报错噪音）；
+# 2) SmartDNS 已不在固件里、但 dnsmasq 仍被指向上游 127.0.0.1#6053
+#    （SmartDNS 默认端口）时，摘掉该上游，否则全网 DNS 断。
+# 无 preset marker：uci-defaults 每次 sysupgrade 后都会以 rom 新副本
+# 重跑（删除的 whiteout 不进备份），正好每次互刷都核一遍；本脚本
+# 幂等，不满足条件时什么都不改。不保留配置刷机时同样无害。
+for link in /etc/rc.d/S* /etc/rc.d/K*; do
+    [ -L "$link" ] || continue
+    [ -e "$link" ] || rm -f "$link"
+done
+
+if [ ! -x /usr/sbin/smartdns ] && [ ! -x /usr/bin/smartdns ]; then
+    if uci -q get dhcp.@dnsmasq[0].server 2>/dev/null | grep -qw '127.0.0.1#6053'; then
+        uci -q del_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
+        # 上游摘完且 noresolv 还开着：恢复默认上游（WAN 下发的 DNS）
+        if [ -z "$(uci -q get dhcp.@dnsmasq[0].server)" ] && \
+           [ "$(uci -q get dhcp.@dnsmasq[0].noresolv)" = "1" ]; then
+            uci -q set dhcp.@dnsmasq[0].noresolv='0'
+        fi
+        uci -q commit dhcp
+    fi
+fi
+
+exit 0
