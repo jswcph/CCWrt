@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# tk-preset - late-boot TK generation (see /usr/bin/tk-preset-run).
+# START=99: after network/dnsmasq/firewall/passwall, phys registered.
+# Enabled by 99zz-tk-preset uci-defaults on first boot; the worker
+# disables this service itself once TK generation succeeds.
+
+START=99
+
+boot() {
+	/usr/bin/tk-preset-run &
+}
+
+start() {
+	/usr/bin/tk-preset-run
+}
