@@ -32,9 +32,38 @@ esac
 
 [ -f /etc/config/passwall ] || { echo "错误: 未找到 /etc/config/passwall，PassWall 未安装。" >&2; exit 1; }
 
-# All node section ids, in UCI (import) order.
+# Shunt / balancing entries are meta nodes, not real imported nodes:
+# PassWall marks them protocol=_shunt / _balancing (the default
+# "分流总节点" myshunt included). Never offer them for TK binding.
+is_meta_node() {
+	case "$(uci -q get "passwall.$1.protocol" 2>/dev/null)" in
+		_shunt|_balancing) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# All real node section ids, in UCI (import) order, meta nodes excluded.
 node_ids() {
-	uci -q show passwall 2>/dev/null | sed -n "s/^passwall\.\([^.=]*\)=nodes$/\1/p"
+	for id in $(uci -q show passwall 2>/dev/null | sed -n "s/^passwall\.\([^.=]*\)=nodes$/\1/p"); do
+		is_meta_node "$id" || echo "$id"
+	done
+}
+
+# Normalize one TK ACL: proxy mode on, per-ACL node visible, and the
+# "Global Proxy" preset (proxy_mode_preset=global), expanded exactly
+# as PassWall's acl_config.lua writes it.
+normalize_acl() {
+	sec=$(acl_section "$1")
+	uci set "passwall.$sec.mode=1"
+	uci set "passwall.$sec.use_global_config=0"
+	uci set "passwall.$sec.proxy_mode_preset=global"
+	uci set "passwall.$sec.tcp_proxy_mode=proxy"
+	uci set "passwall.$sec.udp_proxy_mode=proxy"
+	uci set "passwall.$sec.chn_list=0"
+	uci set "passwall.$sec.use_gfw_list=0"
+	uci -q delete "passwall.$sec.use_direct_list" 2>/dev/null
+	uci -q delete "passwall.$sec.use_proxy_list" 2>/dev/null
+	uci -q delete "passwall.$sec.use_block_list" 2>/dev/null
 }
 
 node_remarks() {
@@ -142,6 +171,9 @@ if [ -n "$SET_PAIRS" ]; then
 		if [ "$node" != "none" ] && [ -n "$node" ]; then
 			[ "$(uci -q get "passwall.$node" 2>/dev/null)" = "nodes" ] || {
 				echo "错误: 节点不存在: $node" >&2; exit 2; }
+			if is_meta_node "$node"; then
+				echo "错误: $node 是分流/负载均衡节点，不能绑 TK: $node" >&2; exit 2
+			fi
 		fi
 	done
 	for pair in $SET_PAIRS; do
@@ -153,8 +185,7 @@ if [ -n "$SET_PAIRS" ]; then
 		else
 			uci set "passwall.$(acl_section "$idx").node=$node"
 			uci set "passwall.$(acl_section "$idx").enabled=1"
-			uci set "passwall.$(acl_section "$idx").mode=1"
-			uci set "passwall.$(acl_section "$idx").use_global_config=0"
+			normalize_acl "$idx"
 			printf '%s <- %s (%s)\n' "$(slot_ssid "$idx")" "$(node_remarks "$node")" "$node"
 		fi
 	done
@@ -176,6 +207,7 @@ if [ $UNBIND -eq 1 ]; then
 	while [ $i -le $TK_COUNT ]; do
 		uci -q delete "passwall.$(acl_section $i).node"
 		uci set "passwall.$(acl_section $i).enabled=0"
+		normalize_acl $i
 		i=$((i + 1))
 	done
 	uci commit passwall
@@ -210,12 +242,11 @@ done
 
 # Normalize all TK ACLs (also repairs installs preset with
 # use_global_config=1, which hides the node field in LuCI and
-# shows mode as no-proxy): proxy mode on, per-ACL node visible.
+# shows mode as no-proxy): proxy mode on, per-ACL node visible, Global Proxy preset.
 if [ $DRY -eq 0 ]; then
 	i=1
 	while [ $i -le $TK_COUNT ]; do
-		uci set "passwall.$(acl_section $i).mode=1"
-		uci set "passwall.$(acl_section $i).use_global_config=0"
+		normalize_acl $i
 		i=$((i + 1))
 	done
 	# ACL rules run without the PassWall main switch; global enabled
@@ -235,8 +266,7 @@ while [ $i -le $TK_COUNT ]; do
 			if [ $DRY -eq 0 ]; then
 				uci set "passwall.$(acl_section $i).node=$node"
 				uci set "passwall.$(acl_section $i).enabled=1"
-				uci set "passwall.$(acl_section $i).mode=1"
-				uci set "passwall.$(acl_section $i).use_global_config=0"
+				normalize_acl $i
 			fi
 			changed=$((changed + 1))
 		fi
@@ -247,7 +277,7 @@ done
 if [ $changed -eq 0 ]; then
 	if [ $DRY -eq 0 ]; then
 		uci commit passwall
-		echo "没有可绑定的空位或新节点；已校正 $TK_COUNT 条 ACL 为代理模式（mode=1、use_global_config=0、acl_enable=1），正在重启 PassWall..."
+		echo "没有可绑定的空位或新节点；已校正 $TK_COUNT 条 ACL 为全局代理（proxy_mode_preset=global、acl_enable=1），正在重启 PassWall..."
 		if [ -x /etc/init.d/passwall ]; then
 			/etc/init.d/passwall restart >/dev/null 2>&1
 			echo "PassWall 已重启。"

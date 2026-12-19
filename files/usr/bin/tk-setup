@@ -106,6 +106,15 @@ while [ $i -le $TK_COUNT ]; do
 	uci add_list "passwall.$acl.sources=192.168.$subnet.0/24"
 	uci set "passwall.$acl.use_global_config=0"
 	uci set "passwall.$acl.mode=1"
+	# Global Proxy preset, expanded as PassWall acl_config.lua writes it
+	uci set "passwall.$acl.proxy_mode_preset=global"
+	uci set "passwall.$acl.tcp_proxy_mode=proxy"
+	uci set "passwall.$acl.udp_proxy_mode=proxy"
+	uci set "passwall.$acl.chn_list=0"
+	uci set "passwall.$acl.use_gfw_list=0"
+	uci -q delete "passwall.$acl.use_direct_list" 2>/dev/null || true
+	uci -q delete "passwall.$acl.use_proxy_list" 2>/dev/null || true
+	uci -q delete "passwall.$acl.use_block_list" 2>/dev/null || true
 	if [ -n "$old_node" ]; then
 		uci set "passwall.$acl.node=$old_node"
 		uci set "passwall.$acl.enabled=1"
