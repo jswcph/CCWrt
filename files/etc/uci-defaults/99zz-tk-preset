@@ -1,0 +1,11 @@
+#!/bin/sh
+# 99zz-tk-preset - first-boot TK preset (CCWrt-TK-Bin).
+# Generate wireless config first (uci-defaults may run before wifi
+# detect), then create TK SSIDs/interfaces/DHCP/ACL placeholders.
+# On failure exit 1 so uci-defaults retries next boot instead of
+# leaving a half-created setup. PassWall main switch untouched;
+# only acl_enable is turned on by tk-setup.
+
+[ -f /etc/config/wireless ] || wifi config >/dev/null 2>&1
+/usr/bin/tk-setup || exit 1
+exit 0
