@@ -1,0 +1,132 @@
+#!/bin/sh
+# tk-setup - create TK SSIDs (5 or 10 per /etc/tk-count), wifi interfaces,
+# DHCP pools, lan firewall membership and PassWall ACL placeholders.
+# Idempotent: existing TK sections are refreshed, existing node bindings
+# are preserved, original SSIDs are kept untouched.
+# 10-count: TK01-TK05 on 2.4GHz, TK06-TK10 on 5GHz.
+# 5-count: TK01-TK02 on 2.4GHz, TK03-TK05 on 5GHz.
+
+set -e
+
+# TK count injected at build time (5 = 256MB models, 10 = 512MB models)
+TK_COUNT=$(cat /etc/tk-count 2>/dev/null)
+case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac
+if [ "$TK_COUNT" = 5 ]; then TK_2G=2; else TK_2G=5; fi
+
+# --- preflight: PassWall must be installed -------------------------------
+# ACL rules run without the PassWall main switch, so global enabled is
+# left untouched; only acl_enable is turned on below.
+if [ ! -f /etc/config/passwall ] || [ ! -x /etc/init.d/passwall ]; then
+	echo "错误: PassWall 未安装，已停止，未做任何修改。" >&2
+	exit 1
+fi
+
+# --- detect radios by band (do not assume radio0/radio1) -----------------
+radio_2g=""
+radio_5g=""
+for dev in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+	band=$(uci -q get "wireless.$dev.band" 2>/dev/null)
+	if [ -z "$band" ]; then
+		ch=$(uci -q get "wireless.$dev.channel" 2>/dev/null)
+		case "$ch" in
+			''|*[!0-9]*) band="" ;;
+			*) if [ "$ch" -le 14 ]; then band="2g"; else band="5g"; fi ;;
+		esac
+	fi
+	case "$band" in
+		2g) [ -z "$radio_2g" ] && radio_2g="$dev" ;;
+		5g) [ -z "$radio_5g" ] && radio_5g="$dev" ;;
+	esac
+done
+if [ -z "$radio_2g" ] || [ -z "$radio_5g" ]; then
+	echo "错误: 未能同时识别 2.4G 和 5G radio（2g='$radio_2g' 5g='$radio_5g'），已停止。" >&2
+	echo "请贴出 uci show wireless 的输出排查。" >&2
+	exit 1
+fi
+echo "识别到 radio: 2.4G=$radio_2g  5G=$radio_5g"
+
+# --- find lan firewall zone ----------------------------------------------
+lan_zone=""
+for z in $(uci -q show firewall | sed -n "s/^firewall\.\([^.=]*\)=zone$/\1/p"); do
+	if [ "$(uci -q get "firewall.$z.name" 2>/dev/null)" = "lan" ]; then
+		lan_zone="$z"; break
+	fi
+done
+[ -n "$lan_zone" ] || { echo "错误: 未找到 lan 防火墙区域，已停止。" >&2; exit 1; }
+
+i=1
+while [ $i -le $TK_COUNT ]; do
+	ssid=$(printf 'TK%02d' "$i")
+	iface="wifi$i"
+	subnet=$((10 + i))
+	if [ $i -le $TK_2G ]; then radio="$radio_2g"; else radio="$radio_5g"; fi
+
+	# wireless: named wifi-iface section tk01..tk10
+	# Preserve a user-renamed SSID on rerun/reinstall; only a fresh
+	# section gets the TK0x default name.
+	wsec=$(printf 'tk%02d' "$i")
+	old_ssid=$(uci -q get "wireless.$wsec.ssid" 2>/dev/null || true)
+	[ -n "$old_ssid" ] && ssid="$old_ssid"
+	uci set "wireless.$wsec=wifi-iface"
+	uci set "wireless.$wsec.device=$radio"
+	uci set "wireless.$wsec.network=$iface"
+	uci set "wireless.$wsec.mode=ap"
+	uci set "wireless.$wsec.ssid=$ssid"
+	uci set "wireless.$wsec.encryption=psk2"
+	uci set "wireless.$wsec.key=password"
+	uci set "wireless.$wsec.disabled=0"
+
+	# network: static gateway 192.168.(10+i).1
+	uci set "network.$iface=interface"
+	uci set "network.$iface.proto=static"
+	uci set "network.$iface.ipaddr=192.168.$subnet.1"
+	uci set "network.$iface.netmask=255.255.255.0"
+
+	# dhcp pool .100-.200
+	uci set "dhcp.$iface=dhcp"
+	uci set "dhcp.$iface.interface=$iface"
+	uci set "dhcp.$iface.start=100"
+	uci set "dhcp.$iface.limit=101"
+	uci set "dhcp.$iface.leasetime=12h"
+	uci -q delete "dhcp.$iface.ignore" 2>/dev/null || true
+
+	# firewall: add interface to lan zone (once)
+	case " $(uci -q get "firewall.$lan_zone.network" 2>/dev/null) " in
+		*" $iface "*) ;;
+		*) uci add_list "firewall.$lan_zone.network=$iface" ;;
+	esac
+
+	# passwall ACL placeholder; preserve an existing binding
+	acl="tk_acl_$i"
+	old_node=$(uci -q get "passwall.$acl.node" 2>/dev/null || true)
+	uci set "passwall.$acl=acl_rule"
+	uci set "passwall.$acl.remarks=$ssid"
+	uci set "passwall.$acl.interface=$iface"
+	uci -q delete "passwall.$acl.sources" 2>/dev/null || true
+	uci add_list "passwall.$acl.sources=192.168.$subnet.0/24"
+	uci set "passwall.$acl.use_global_config=0"
+	uci set "passwall.$acl.mode=1"
+	if [ -n "$old_node" ]; then
+		uci set "passwall.$acl.node=$old_node"
+		uci set "passwall.$acl.enabled=1"
+	else
+		uci -q delete "passwall.$acl.node" 2>/dev/null || true
+		# stay disabled until tk-bind fills a node in
+		uci set "passwall.$acl.enabled=0"
+	fi
+
+	echo "$ssid  $radio  $iface  192.168.$subnet.1  DHCP .100-.200"
+	i=$((i + 1))
+done
+
+# PassWall ACL master switch (访问控制主开关, default off): without this
+# the acl_rule entries are ignored and all TK traffic follows the
+# global node.
+uci set "passwall.@global[0].acl_enable=1"
+
+uci commit wireless
+uci commit network
+uci commit dhcp
+uci commit firewall
+uci commit passwall
+echo "配置已写入。"
