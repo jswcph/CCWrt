@@ -13,9 +13,9 @@ if [ ! -f /etc/config/argon ]; then
     uci add argon global
 fi
 
-uci set argon.@global[0].primary='#4682B4'
-uci set argon.@global[0].dark_primary='#4A6B5D'
-uci set argon.@global[0].mode='light'
+uci set argon.@global[0].primary='#244566'
+uci set argon.@global[0].dark_primary='#244566'
+uci set argon.@global[0].mode='normal'
 uci set argon.@global[0].transparency='0.3'
 uci set argon.@global[0].blur='0.5'
 uci set argon.@global[0].blur_dark='0.5'
