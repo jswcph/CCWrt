@@ -1,6 +1,31 @@
-# CCWrt-GDQ-Bin
+# CCWrt-TK-Bin
 
 个人实验性开发Lede固件，谢绝分享。
 
-本分支：基于 LEDE 19ee13283（内核 6.12.93）的全插件固件线，固件版本名 CCWrt-GDQ-Bin-<YYMMDD>。
-固件版本名在 `config/base.config` 顶部的 `CONFIG_VERSION_DIST` 处修改。
+本分支：由 CCWrt-GDQ-Bin 复制，基于 LEDE 19ee13283（内核 6.12.93）的全插件固件线，
+固件版本名 CCWrt-TK-Bin-<YYMMDD>，开机自带 TK 多 WiFi 节点绑定功能。
+
+## TK 功能
+
+刷完开机即有 TK01 起的多个 WiFi（密码 password），每个 SSID 对应一个接口
+（wifi1 起，静态 192.168.11.1 起）、独立 DHCP、都在 lan 区域；PassWall
+访问控制预置对应条数规则（代理模式、访问控制主开关默认开，PassWall
+主开关不需要打开）。默认 SSID 保留作管理口。
+
+用法：在 PassWall 里导入节点（手动单条或订阅都可以），进 LuCI 服务 →
+TK 节点绑定，点「按顺序绑定节点」按导入顺序填入；也可以逐行下拉手动
+选择，或「取消全部绑定」重排。连哪个 WiFi，就走哪个节点。SSID、接口名
+可改，对照表动态跟随，绑定按序号对应不受改名影响。
+
+## 机型分组
+
+256MB 机型 5 个 TK（TK01~TK02 在 2.4G，TK03~TK05 在 5G）：
+abt_asr3000、h3c_magic-nx30-pro、jcg_q30-pro、netcore_n60、
+nokia_ea0326gmp、qihoo_360t7、ruijie_rg-x30e、ruijie_rg-x30e-pro、
+xiaomi_mi-router-ax3000t、xiaomi_mi-router-wr30u
+
+512MB 机型 10 个 TK（TK01~TK05 在 2.4G，TK06~TK10 在 5G）：
+cmcc_rax3000m-nand、cmcc_rax3000m-emmc、cmcc_rax3000me-nand、
+cmcc_xr30-nand、cmcc_xr30-emmc、cudy_tr3000-mod、netcore_n60-pro、
+ruijie_ew-6000gx-pro、ruijie_rg-x60-107m、ruijie_rg-x60-pro、
+xiaomi_redmi-router-ax6000
