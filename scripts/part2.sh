@@ -111,9 +111,10 @@ if [ -d "${BASE_DIR}/files" ]; then
     5|10) ;;
     *) echo "ERROR: ${DEVICE} 缺少 # @tk5 / # @tk10 标记（TK 分支每台必须标）"; exit 1 ;;
   esac
-  for tkf in usr/bin/tk-setup usr/bin/tk-bind \
+  for tkf in usr/bin/tk-setup usr/bin/tk-bind usr/bin/tk-preset-run \
       usr/lib/lua/luci/controller/tkbind.lua \
       usr/lib/lua/luci/view/tkbind.htm \
+      etc/init.d/tk-preset \
       etc/uci-defaults/99zz-tk-preset; do
     if [ ! -f "${SRC_DIR}/files/${tkf}" ]; then
       echo "ERROR: TK 预置文件缺失 files/${tkf}"
@@ -122,7 +123,8 @@ if [ -d "${BASE_DIR}/files" ]; then
   done
   echo "${TK_COUNT}" > "${SRC_DIR}/files/etc/tk-count"
   # 网页上传丢执行位：tk 脚本必须 +x
-  chmod +x "${SRC_DIR}/files/usr/bin/tk-setup" "${SRC_DIR}/files/usr/bin/tk-bind"
+  chmod +x "${SRC_DIR}/files/usr/bin/tk-setup" "${SRC_DIR}/files/usr/bin/tk-bind" \
+      "${SRC_DIR}/files/usr/bin/tk-preset-run" "${SRC_DIR}/files/etc/init.d/tk-preset"
   echo ">>> TK 预置已注入: ${DEVICE} TK 数量 ${TK_COUNT}"
   echo ">>> 自定义 files 已复制到源码"
 else
