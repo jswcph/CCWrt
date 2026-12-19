@@ -192,16 +192,16 @@ jobs:
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/CCWrt-GDQ-Bin-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCWrt-TK-Bin-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f -name '*sysupgrade*.bin')
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-tk-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCWrt-GDQ-Bin-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-TK-Bin-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -218,7 +218,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: CCWrt-GDQ-Bin-*-${{ github.run_number }}
+          pattern: CCWrt-TK-Bin-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -243,13 +243,13 @@ jobs:
           STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f4)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-gdq-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-tk-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: CCWrt-GDQ-Bin-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-TK-Bin-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             ## 固件信息
             - 设备：MTK798X
