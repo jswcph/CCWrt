@@ -9,7 +9,7 @@
 # keeping the rules themselves and all wifi/interface config.
 
 # TK count injected at build time (5 = 256MB models, 10 = 512MB models)
-TK_COUNT=$(cat /etc/tk-count 2>/dev/null)
+TK_COUNT=$(cat /etc/tk-count 2>/dev/null || true)
 case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac
 DRY=0
 STATUS=0
@@ -152,11 +152,11 @@ if [ $STATUS -eq 1 ]; then
 	exit 0
 fi
 
-# Verify the TK ACL placeholders exist (created by install.sh / tk-setup).
+# Verify the TK ACL placeholders exist (created by tk-setup / 一键生成).
 i=1
 while [ $i -le $TK_COUNT ]; do
 	if [ "$(uci -q get "passwall.$(acl_section $i)" 2>/dev/null)" != "acl_rule" ]; then
-		echo "错误: passwall.$(acl_section $i) 不存在，请先运行 install.sh。" >&2
+		echo "错误: passwall.$(acl_section $i) 不存在，请先在 LuCI「TK 节点绑定」点一键生成，或运行 tk-setup $TK_COUNT。" >&2
 		exit 1
 	fi
 	i=$((i + 1))

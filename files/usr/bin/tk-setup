@@ -1,6 +1,15 @@
 #!/bin/sh
-# tk-setup - create TK SSIDs (5 or 10 per /etc/tk-count), wifi interfaces,
-# DHCP pools, lan firewall membership and PassWall ACL placeholders.
+# tk-setup [5|10] - create TK SSIDs, wifi interfaces, DHCP pools, lan
+# firewall membership and PassWall ACL placeholders.
+# No argument: count from /etc/tk-count (injected at build time as
+# the model default, 5 = 256MB models, 10 = 512MB models).
+# Argument 5 or 10 (LuCI "一键生成" buttons; generation is manual
+# only, nothing runs at boot):
+# generate that many sets, overriding /etc/tk-count, and record the
+# choice back to /etc/tk-count so tk-bind and the LuCI page follow.
+# Shrinking 10 -> 5 never deletes anything: slots 6-10 are disabled
+# (SSID off, interface/DHCP off, ACL rule disabled) with config and
+# node bindings kept dormant, so generating 10 again restores them.
 # Idempotent: existing TK sections are refreshed, existing node bindings
 # are preserved, original SSIDs are kept untouched.
 # 10-count: TK01-TK05 on 2.4GHz, TK06-TK10 on 5GHz.
@@ -8,9 +17,17 @@
 
 set -e
 
-# TK count injected at build time (5 = 256MB models, 10 = 512MB models)
-TK_COUNT=$(cat /etc/tk-count 2>/dev/null)
-case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac
+MANUAL=0
+case "${1:-}" in
+	5|10)
+		[ $# -eq 1 ] || { echo "用法: tk-setup [5|10]" >&2; exit 2; }
+		TK_COUNT="$1"; MANUAL=1 ;;
+	"")
+		TK_COUNT=$(cat /etc/tk-count 2>/dev/null || true)
+		case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac ;;
+	*)
+		echo "用法: tk-setup [5|10]" >&2; exit 2 ;;
+esac
 if [ "$TK_COUNT" = 5 ]; then TK_2G=2; else TK_2G=5; fi
 
 # --- preflight: PassWall must be installed -------------------------------
@@ -81,6 +98,8 @@ while [ $i -le $TK_COUNT ]; do
 	uci set "network.$iface.proto=static"
 	uci set "network.$iface.ipaddr=192.168.$subnet.1"
 	uci set "network.$iface.netmask=255.255.255.0"
+	# clear a dormant flag left by an earlier shrink to 5
+	uci -q delete "network.$iface.disabled" 2>/dev/null || true
 
 	# dhcp pool .100-.200
 	uci set "dhcp.$iface=dhcp"
@@ -128,6 +147,30 @@ while [ $i -le $TK_COUNT ]; do
 	i=$((i + 1))
 done
 
+# Slots above the chosen count (shrink 10 -> 5): disable, never
+# delete. SSID/interface/DHCP/ACL config and node bindings stay
+# dormant; generating 10 again refreshes and re-enables them above.
+# Only default-named sections are touched, and only if they exist.
+i=$((TK_COUNT + 1))
+while [ $i -le 10 ]; do
+	wsec=$(printf 'tk%02d' "$i")
+	iface="wifi$i"
+	if uci -q get "wireless.$wsec" >/dev/null 2>&1; then
+		uci set "wireless.$wsec.disabled=1"
+		echo "$(uci -q get "wireless.$wsec.ssid" 2>/dev/null || printf 'TK%02d' "$i")  已停用（配置和绑定保留，生成 10 套可恢复）"
+	fi
+	if uci -q get "network.$iface" >/dev/null 2>&1; then
+		uci set "network.$iface.disabled=1"
+	fi
+	if uci -q get "dhcp.$iface" >/dev/null 2>&1; then
+		uci set "dhcp.$iface.ignore=1"
+	fi
+	if uci -q get "passwall.tk_acl_$i" >/dev/null 2>&1; then
+		uci set "passwall.tk_acl_$i.enabled=0"
+	fi
+	i=$((i + 1))
+done
+
 # PassWall ACL master switch (访问控制主开关, default off): without this
 # the acl_rule entries are ignored and all TK traffic follows the
 # global node.
@@ -141,4 +184,12 @@ uci commit network
 uci commit dhcp
 uci commit firewall
 uci commit passwall
-echo "配置已写入。"
+if [ "$MANUAL" = 1 ]; then
+	# Record the manual choice only after a successful generation,
+	# so tk-bind / LuCI show this many sets. Lives in overlay:
+	# keep-config keeps it, factory reset returns to the build value.
+	echo "$TK_COUNT" > /etc/tk-count
+	echo "已生成 $TK_COUNT 套 WiFi 链路，数量已记录。重新加载网络/无线后生效（LuCI 按钮会自动重新加载）。"
+else
+	echo "配置已写入。"
+fi
