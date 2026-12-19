@@ -124,6 +124,31 @@ else
   exit 1
 fi
 
+# iStore 中文语言文件（仅九台光猫装 luci-app-store，非光猫跳过）：
+# 商店前端语言由 store.lua 的 vue_lang() 查翻译键 istore_vue_lang
+# 决定，查不到回退英文，与 luci.main.lang 无关（2026-12-03
+# lede-istore X30E 实测，2026-12-19 Master-Bin 040G-MF 复现）。
+# istore feed 不生成 iStore.zh-cn.lmo（无 luci-i18n-store-zh-cn
+# 符号），中文 zh-cn.json 在固件里却从未被选中。lmo 已用官方
+# po2lmo 预编译、base64 随仓库携带（scripts/istore-i18n-*.b64），
+# 这里解码放入 files/，校验不过终止构建，绝不静默出英文版。
+if [ "${IS_AIROHA}" = "1" ]; then
+  if ! grep -q '^CONFIG_PACKAGE_luci-app-store=y' "${DEVICE_CONFIG}"; then
+    echo "ERROR: 光猫机型 ${DEVICE} 的设备配置未选 luci-app-store，iStore 注入前提不成立"
+    exit 1
+  fi
+  ISTORE_LMO_DIR="${SRC_DIR}/files/usr/lib/lua/luci/i18n"
+  mkdir -p "${ISTORE_LMO_DIR}"
+  base64 -d "${BASE_DIR}/scripts/istore-i18n-zh-cn.b64" > "${ISTORE_LMO_DIR}/iStore.zh-cn.lmo"
+  base64 -d "${BASE_DIR}/scripts/istore-i18n-zh-tw.b64" > "${ISTORE_LMO_DIR}/iStore.zh-tw.lmo"
+  if [ -s "${ISTORE_LMO_DIR}/iStore.zh-cn.lmo" ] && grep -a -q 'zh-cn' "${ISTORE_LMO_DIR}/iStore.zh-cn.lmo"; then
+    echo ">>> iStore.zh-cn.lmo 已放入（$(wc -c < "${ISTORE_LMO_DIR}/iStore.zh-cn.lmo") 字节）"
+  else
+    echo "ERROR: iStore.zh-cn.lmo 解码失败或内容异常，终止构建"
+    exit 1
+  fi
+fi
+
 #=================================================
 # 版本显示写死进固件（构建时，不再用首启脚本）
 # LuCI 页脚显示的是 /etc/openwrt_release 里的
