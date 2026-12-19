@@ -149,6 +149,20 @@ if [ "${IS_AIROHA}" = "1" ]; then
   fi
 fi
 
+# apk 默认放行无签名/第三方 .apk（全机型）：
+# apk-tools v3 原生机制，启动时读 /etc/apk/config 作为默认全局
+# 选项（一行一个长选项名，不带 --），命令行 apk add 与 LuCI
+# 软件包页上传（package-manager-call 调 PATH 里的 apk）都生效，
+# 不再报 UNTRUSTED signature。配置文件随仓库 files/etc/apk/config
+# 预置，这里硬校验它进了固件 files/，丢了就终止构建，
+# 绝不静默出还要手动加 --allow-untrusted 的版本。
+if grep -qx 'allow-untrusted' "${SRC_DIR}/files/etc/apk/config" 2>/dev/null; then
+  echo ">>> apk allow-untrusted 默认配置已放入（files/etc/apk/config）"
+else
+  echo "ERROR: files/etc/apk/config 缺失或无 allow-untrusted 行，终止构建"
+  exit 1
+fi
+
 #=================================================
 # 版本显示写死进固件（构建时，不再用首启脚本）
 # LuCI 页脚显示的是 /etc/openwrt_release 里的
