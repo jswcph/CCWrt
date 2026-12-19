@@ -80,11 +80,29 @@ local function load_state()
 	return nodes, bound, ssids, ifaces, subnets
 end
 
+-- Manual generation only (no auto preset at boot): tk-setup with an
+-- explicit count, then reload services so the SSIDs/interfaces/
+-- DHCP/firewall/ACL take effect immediately.
+-- Shrinking disables slots 6-10 without deleting config/bindings.
+local function generate(n)
+	return run("/usr/bin/tk-setup " .. n .. " && { "
+		.. "/etc/init.d/network reload >/dev/null 2>&1 || /etc/init.d/network restart >/dev/null 2>&1; "
+		.. "wifi reload >/dev/null 2>&1 || wifi up >/dev/null 2>&1; "
+		.. "/etc/init.d/dnsmasq restart >/dev/null 2>&1; "
+		.. "/etc/init.d/firewall reload >/dev/null 2>&1; "
+		.. "/etc/init.d/passwall restart >/dev/null 2>&1; "
+		.. "echo '已重新加载网络/无线/DHCP/防火墙/PassWall，即时生效。'; }")
+end
+
 function action_index()
 	local http = require "luci.http"
 	local disp = require "luci.dispatcher"
 	local result = nil
-	if http.formvalue("bind") then
+	if http.formvalue("gen5") then
+		result = generate(5)
+	elseif http.formvalue("gen10") then
+		result = generate(10)
+	elseif http.formvalue("bind") then
 		result = run("/usr/bin/tk-bind")
 	elseif http.formvalue("unbind") then
 		result = run("/usr/bin/tk-bind --unbind")
@@ -105,6 +123,7 @@ function action_index()
 		ssids = ssids,
 		ifaces = ifaces,
 		subnets = subnets,
+		count = tk_count(),
 		result = result,
 		token = disp.context.authtoken,
 	})
