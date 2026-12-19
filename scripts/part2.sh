@@ -96,8 +96,10 @@ if [ -d "${BASE_DIR}/files" ]; then
   # 否则 frpc-gate 等永不运行（2026-12-11 实测：Permission denied）
   chmod +x "${SRC_DIR}/files/etc/init.d/"* 2>/dev/null || true
   chmod +x "${SRC_DIR}/files/etc/uci-defaults/"* 2>/dev/null || true
-  # TK 预置：device config 标记 # @tk5 / # @tk10 决定 TK 数量
-  #（256MB 机型 5 个，512MB 机型 10 个）。标记缺失或非法直接停构建。
+  # TK 手动生成：device config 标记 # @tk5 / # @tk10 决定本机型
+  # 默认 TK 数量（256MB 机型 5 个，512MB 机型 10 个），注入
+  # /etc/tk-count 作 LuCI 页面默认提示；开机不自动生成，用户进
+  # TK 菜单点一键生成 5/10 套。标记缺失或非法直接停构建。
   TK_COUNT=""
   if grep -qx '# @tk5' "${DEVICE_CONFIG}"; then TK_COUNT=5; fi
   if grep -qx '# @tk10' "${DEVICE_CONFIG}"; then
@@ -111,21 +113,18 @@ if [ -d "${BASE_DIR}/files" ]; then
     5|10) ;;
     *) echo "ERROR: ${DEVICE} 缺少 # @tk5 / # @tk10 标记（TK 分支每台必须标）"; exit 1 ;;
   esac
-  for tkf in usr/bin/tk-setup usr/bin/tk-bind usr/bin/tk-preset-run \
+  for tkf in usr/bin/tk-setup usr/bin/tk-bind \
       usr/lib/lua/luci/controller/tkbind.lua \
-      usr/lib/lua/luci/view/tkbind.htm \
-      etc/init.d/tk-preset \
-      etc/uci-defaults/99zz-tk-preset; do
+      usr/lib/lua/luci/view/tkbind.htm; do
     if [ ! -f "${SRC_DIR}/files/${tkf}" ]; then
-      echo "ERROR: TK 预置文件缺失 files/${tkf}"
+      echo "ERROR: TK 文件缺失 files/${tkf}"
       exit 1
     fi
   done
   echo "${TK_COUNT}" > "${SRC_DIR}/files/etc/tk-count"
   # 网页上传丢执行位：tk 脚本必须 +x
-  chmod +x "${SRC_DIR}/files/usr/bin/tk-setup" "${SRC_DIR}/files/usr/bin/tk-bind" \
-      "${SRC_DIR}/files/usr/bin/tk-preset-run" "${SRC_DIR}/files/etc/init.d/tk-preset"
-  echo ">>> TK 预置已注入: ${DEVICE} TK 数量 ${TK_COUNT}"
+  chmod +x "${SRC_DIR}/files/usr/bin/tk-setup" "${SRC_DIR}/files/usr/bin/tk-bind"
+  echo ">>> TK 手动生成已注入: ${DEVICE} 默认 TK 数量 ${TK_COUNT}"
   echo ">>> 自定义 files 已复制到源码"
 else
   echo "ERROR: 找不到自定义 files 目录 ${BASE_DIR}/files"
