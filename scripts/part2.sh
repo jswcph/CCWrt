@@ -1,6 +1,6 @@
 #!/bin/bash
 #=================================================
-# part2.sh（Lede-lite 轻量线）
+# part2.sh（CCWrt-Master-Empty-Bin 空固件线）
 # 拼接设备配置 + 复制自定义文件 + 生成 .config + 硬性校验
 #
 # 校验原则：base.config 里要求编入的每个软件包，defconfig 之后必须
@@ -33,7 +33,7 @@ esac
 BASE_CONFIG="${BASE_DIR}/config/base.config"
 
 echo "==============================================="
-echo "      Lede-lite part2"
+echo "      CCWrt-Master-Empty-Bin part2"
 echo "==============================================="
 echo ">>> 工作目录: ${BASE_DIR}"
 echo ">>> 源码目录: ${SRC_DIR}"
@@ -112,18 +112,6 @@ else
   exit 1
 fi
 
-# Mihomo 核心写回：part1 把编好的 clash_meta 放在源码根目录，
-# 这里在 files 覆盖之后再放回去（全机型一致，含 NX30 Pro）。
-if [ -f "${SRC_DIR}/clash_meta" ]; then
-  mkdir -p "${SRC_DIR}/files/etc/openclash/core"
-  cp "${SRC_DIR}/clash_meta" "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-  chmod 0755 "${SRC_DIR}/files/etc/openclash/core/clash_meta"
-  echo ">>> Mihomo 核心已写回 files"
-else
-  echo "ERROR: 找不到 ${SRC_DIR}/clash_meta，part1 的 Mihomo 编译可能失败"
-  exit 1
-fi
-
 # iStore 中文语言文件（仅九台光猫装 luci-app-store，非光猫跳过）：
 # 商店前端语言由 store.lua 的 vue_lang() 查翻译键 istore_vue_lang
 # 决定，查不到回退英文，与 luci.main.lang 无关（2026-12-03
@@ -171,7 +159,7 @@ fi
 # 保留配置升级时同名新脚本被遮蔽永不执行，日期就丢了
 #（2026-12-16 XR30 保留配置升级实测）。
 # 改法：构建时直接改 base-files 的 openwrt_release 模板，
-# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-Master-Bin-<构建日期 YYMMDD>；
+# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-Master-Empty-Bin-<构建日期 YYMMDD>；
 # RELEASE(%V) / TARGET(%S) / ARCH(%A) / TAINTS(%t) 占位符原样保留，
 # 仍由构建系统按机型填（include/version.mk 的 VERSION_SED_SCRIPT）。
 # /etc/openwrt_release 不在 conffiles / keep.d 里，保留配置与
@@ -182,7 +170,7 @@ case "${BUILD_YYMMDD}" in
   [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
   *) echo "ERROR: 构建日期异常: ${BUILD_YYMMDD}"; exit 1 ;;
 esac
-VERSION_NAME="CCWrt-Master-Bin-${BUILD_YYMMDD}"
+VERSION_NAME="CCWrt-Master-Empty-Bin-${BUILD_YYMMDD}"
 RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/etc/openwrt_release"
 if [ ! -f "${RELEASE_TEMPLATE}" ]; then
   echo "ERROR: 找不到 ${RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
@@ -230,7 +218,7 @@ rm -f "${SRC_DIR}/files/etc/uci-defaults/99z-frp-gdq-version" \
 # LEDE 自带 default-settings 首启脚本（装成 99-default-settings）
 # 会在首启时把上面写死的 DISTRIB_REVISION / DISTRIB_DESCRIPTION
 # 改回 LEDE、把 os-release 的 OPENWRT_RELEASE 改成 "LEDE R<日期>"
-#（2026-12-16 CCWrt-New（现 CCWrt-Master-Bin）全新刷实测显示 LEDE R26.12.16；旧 99z
+#（2026-12-16 CCWrt-New 全新刷实测显示 LEDE R26.12.16；旧 99z
 # 脚本靠文件名顺序排在它后面才没暴露）。只删它改版本显示的
 # 那几行，时区/NTP/软件源/root 密码等其余设置原样保留；
 # 删完首启不再有人覆盖写死值，保留配置（keep 时 uci-defaults
@@ -280,7 +268,7 @@ echo ">>> default-settings 首启改版本显示的行已删除"
 # 写成 "<前缀>-"、BUILD_ID 写日期，概览拼出完整版号
 # "<前缀>-<YYMMDD>"；NAME 写前缀、VERSION 保留 %V，页脚显示
 # "<前缀> <版本号>-<YYMMDD>"；PRETTY_NAME 写完整版号。
-# 代价：单独读 OPENWRT_RELEASE 的地方（如 OpenClash 调试页）
+# 代价：单独读 OPENWRT_RELEASE 的地方（如第三方插件调试页）
 # 只看到 "<前缀>-"，属拼接设计取舍。
 OS_RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/usr/lib/os-release"
 VERSION_PREFIX="${VERSION_NAME%-${BUILD_YYMMDD}}"
@@ -463,11 +451,11 @@ fi
 echo ">>> 内核 6.18 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Master-Bin"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCWrt-Master-Bin（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Master-Empty-Bin"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-Master-Empty-Bin（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCWrt-Master-Bin 已确认"
+echo ">>> 固件版本名 CCWrt-Master-Empty-Bin 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
@@ -477,17 +465,7 @@ if ! grep -qx 'CONFIG_PACKAGE_kmod-zram=y' "${FINAL_CONFIG}"; then
 fi
 echo ">>> ZRAM 已确认"
 
-# PassWall 启用时，sing-box 内核必须真的在（PassWall 的唯一内核）。
-# 其余内核组件在下方黑名单里反向校验，防被 feed 默认/依赖偷偷带回。
-if grep -qx 'CONFIG_PACKAGE_luci-app-passwall=y' "${FINAL_CONFIG}"; then
-  if ! grep -qx 'CONFIG_PACKAGE_sing-box=y' "${FINAL_CONFIG}"; then
-    echo "ERROR: PassWall 已启用，但 sing-box 没有被选上"
-    exit 1
-  fi
-  echo ">>> PassWall + sing-box 已确认（唯一内核）"
-fi
-
-# dnsmasq-full：OpenClash / PassWall 的 DNS 基础。
+# dnsmasq-full：DNS/DHCP 基础（用户自装代理插件也依赖它）。
 # 单独点名校验一次——这个符号就是当年被 NX30 Pro 设备配置
 # 一行「is not set」静默关掉、导致过故障的那个。
 if ! grep -qx 'CONFIG_PACKAGE_dnsmasq-full=y' "${FINAL_CONFIG}"; then
@@ -530,9 +508,21 @@ if [ "${IS_AIROHA}" = "1" ]; then
 fi
 
 # ---- 4c. 黑名单：这些包不许出现在固件里 ----
-# 2026-12-08 用户点名启用 luci-app-wol 与独立 SmartDNS，已移出黑名单；
-# PassWall 除 SingBox 外的 INCLUDE 组件全在黑名单里，与独立包无关。
+# 空固件删除的插件全在黑名单里（与 Empty-itb 一致），防 LEDE 默认包/
+# 依赖偷偷带回；PassWall INCLUDE 组件一并保留。
 UNWANTED="
+CONFIG_PACKAGE_luci-app-passwall
+CONFIG_PACKAGE_sing-box
+CONFIG_PACKAGE_luci-app-openclash
+CONFIG_PACKAGE_smartdns
+CONFIG_PACKAGE_luci-app-smartdns
+CONFIG_PACKAGE_uugamebooster
+CONFIG_PACKAGE_luci-app-uugamebooster
+CONFIG_PACKAGE_frpc
+CONFIG_PACKAGE_luci-app-frpc
+CONFIG_PACKAGE_luci-app-wol
+CONFIG_PACKAGE_airconnect
+CONFIG_PACKAGE_luci-app-airconnect
 CONFIG_PACKAGE_luci-app-ssr-plus
 CONFIG_PACKAGE_luci-app-vlmcsd
 CONFIG_PACKAGE_luci-app-filetransfer
@@ -594,7 +584,7 @@ echo ">>> 黑名单软件包确认均未出现"
 
 echo "==== [5/5] part2 完成 ===="
 grep -E '^CONFIG_TARGET.*DEVICE.*=y' "${FINAL_CONFIG}" || true
-grep -E 'CONFIG_PACKAGE_(luci-app-passwall|luci-app-openclash|luci-theme-argon|luci-app-package-manager|airconnect|zram-swap)=y' "${FINAL_CONFIG}" || true
+grep -E 'CONFIG_PACKAGE_(luci-theme-argon|luci-app-package-manager|luci-app-turboacc|zram-swap)=y' "${FINAL_CONFIG}" || true
 
 echo "==============================================="
 echo "       part2.sh 执行完毕"
