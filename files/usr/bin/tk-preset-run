@@ -1,0 +1,65 @@
+#!/bin/sh
+# tk-preset-run - late-boot TK generation worker (CCWrt-TK-Bin).
+#
+# Why not generate inside uci-defaults: that runs from the boot
+# service (START=10) before mt76 phys / wireless config / network /
+# passwall are ready. On hardware (#37 and #38) TK only appeared
+# after a reboot: first boot the wireless config did not exist yet
+# and early "wifi config" generated nothing, so tk-setup failed;
+# by second boot the config existed and the retry succeeded.
+# Blocking boot in a wait loop did not fix it either.
+#
+# This worker runs late (init.d tk-preset START=99, plus a detached
+# kick from uci-defaults), waits for radios + network, runs the
+# idempotent tk-setup, then reloads the affected services so SSIDs
+# broadcast and interfaces/DHCP/firewall/ACL take effect on the
+# same boot. A marker file prevents reruns; it lives in overlay,
+# so keep-config upgrades keep bindings and do not regenerate,
+# while factory reset / no-keep flash regenerates. On failure the
+# init.d service stays enabled and retries next boot.
+
+MARKER=${TK_MARKER:-/etc/tk-preset-done}
+LOG=${TK_LOG:-/root/tk-preset.log}
+TK_SETUP=${TK_SETUP_BIN:-/usr/bin/tk-setup}
+ATTEMPTS=${TK_PRESET_ATTEMPTS:-60}
+DELAY=${TK_PRESET_DELAY:-5}
+
+log() { echo "$(date '+%F %T') $*" >>"$LOG" 2>/dev/null; echo "$*"; }
+
+[ -f "$MARKER" ] && exit 0
+# single instance
+exec 9>/tmp/tk-preset.lock
+flock -n 9 || exit 0
+[ -f "$MARKER" ] && exit 0
+
+i=1
+while [ "$i" -le "$ATTEMPTS" ]; do
+	# wireless config may still be missing on very first boot;
+	# only (re)generate when it has no radio and no user iface.
+	if ! grep -qs "config wifi-device" /etc/config/wireless; then
+		if [ -f /etc/config/wireless ] && ! grep -qs "config wifi-iface" /etc/config/wireless; then
+			rm -f /etc/config/wireless
+		fi
+		wifi config >/dev/null 2>&1
+	fi
+	if "$TK_SETUP" >>"$LOG" 2>&1; then
+		log "tk-setup OK (attempt $i), reloading services"
+		# Order: network creates wifi1..N interfaces, wifi brings
+		# up SSIDs, dnsmasq picks up DHCP pools, firewall adds
+		# interfaces to lan zone, passwall picks up ACL rules.
+		/etc/init.d/network reload >/dev/null 2>&1 || /etc/init.d/network restart >/dev/null 2>&1
+		wifi reload >/dev/null 2>&1 || wifi up >/dev/null 2>&1
+		/etc/init.d/dnsmasq restart >/dev/null 2>&1
+		/etc/init.d/firewall reload >/dev/null 2>&1
+		/etc/init.d/passwall restart >/dev/null 2>&1
+		touch "$MARKER"
+		/etc/init.d/tk-preset disable >/dev/null 2>&1
+		log "TK preset done, marker written"
+		exit 0
+	fi
+	[ "$i" -lt "$ATTEMPTS" ] && sleep "$DELAY"
+	i=$((i + 1))
+done
+
+log "TK preset FAILED after $ATTEMPTS attempts; service stays enabled, retry next boot"
+exit 1

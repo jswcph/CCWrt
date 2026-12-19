@@ -131,6 +131,9 @@ done
 # PassWall ACL master switch (访问控制主开关, default off): without this
 # the acl_rule entries are ignored and all TK traffic follows the
 # global node.
+# @global[0] may not exist yet if PassWall's own defaults have not
+# run; under set -e a failed set here would abort before any commit.
+uci -q get "passwall.@global[0]" >/dev/null 2>&1 || uci add passwall global >/dev/null
 uci set "passwall.@global[0].acl_enable=1"
 
 uci commit wireless
