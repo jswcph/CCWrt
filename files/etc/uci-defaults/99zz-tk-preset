@@ -1,11 +1,59 @@
 #!/bin/sh
 # 99zz-tk-preset - first-boot TK preset (CCWrt-TK-Bin).
-# Generate wireless config first (uci-defaults may run before wifi
-# detect), then create TK SSIDs/interfaces/DHCP/ACL placeholders.
-# On failure exit 1 so uci-defaults retries next boot instead of
-# leaving a half-created setup. PassWall main switch untouched;
-# only acl_enable is turned on by tk-setup.
+#
+# Timing problem seen on hardware (#37): uci-defaults runs from the
+# boot service before the mt76 phys have necessarily registered, so
+# /etc/config/wireless may be missing, empty, or present without any
+# wifi-device section, and a single "wifi config" at that moment
+# generates nothing useful. tk-setup then fails radio detection and
+# TK only appears after a reboot (when this script retries).
+#
+# Fix: wait/retry here instead of failing on first boot. Each round
+# (re)generates the wireless config if it still has no wifi-device
+# section, then tries tk-setup. tk-setup is idempotent and bails out
+# before writing anything when radios are not detectable yet, so
+# retrying it is safe and preserves existing bindings.
+# Worst case this blocks boot for ATTEMPTS*DELAY seconds, then still
+# exits 1 so uci-defaults retries on next boot (old behaviour).
+# PassWall main switch untouched; only acl_enable is turned on by
+# tk-setup. Once this script succeeds uci-defaults deletes it, so it
+# never runs again on later reboots.
 
-[ -f /etc/config/wireless ] || wifi config >/dev/null 2>&1
-/usr/bin/tk-setup || exit 1
-exit 0
+ATTEMPTS=${TK_PRESET_ATTEMPTS:-40}
+DELAY=${TK_PRESET_DELAY:-2}
+TK_SETUP=${TK_SETUP_BIN:-/usr/bin/tk-setup}
+WIRELESS_CFG=${TK_WIRELESS_CFG:-/etc/config/wireless}
+LOG=/tmp/tk-preset.log
+
+has_radio() {
+	[ -f "$WIRELESS_CFG" ] && grep -q "config wifi-device" "$WIRELESS_CFG"
+}
+
+has_iface() {
+	[ -f "$WIRELESS_CFG" ] && grep -q "config wifi-iface" "$WIRELESS_CFG"
+}
+
+i=1
+while [ "$i" -le "$ATTEMPTS" ]; do
+	if ! has_radio; then
+		# "wifi config" will not overwrite a non-empty config, so a
+		# stub file without radios would block generation forever.
+		# Only remove it when it holds no wifi-iface either (i.e.
+		# nothing user-made to lose); otherwise leave it alone and
+		# let tk-setup fail/retry as before.
+		if [ -f "$WIRELESS_CFG" ] && ! has_iface; then
+			rm -f "$WIRELESS_CFG"
+		fi
+		wifi config >/dev/null 2>&1
+	fi
+	if has_radio && "$TK_SETUP" >"$LOG" 2>&1; then
+		cat "$LOG"
+		exit 0
+	fi
+	[ "$i" -lt "$ATTEMPTS" ] && sleep "$DELAY"
+	i=$((i + 1))
+done
+
+echo "99zz-tk-preset: TK setup not ready after $ATTEMPTS attempts, will retry next boot." >&2
+[ -f "$LOG" ] && cat "$LOG" >&2
+exit 1
