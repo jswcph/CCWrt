@@ -49,7 +49,11 @@ local function load_state()
 	local uci = require("luci.model.uci").cursor()
 	local nodes, bound, ssids, ifaces, subnets = {}, {}, {}, {}, {}
 	uci:foreach("passwall", "nodes", function(s)
-		nodes[#nodes + 1] = { id = s[".name"], remarks = s.remarks or s[".name"] }
+		-- shunt / balancing meta nodes (incl. default 分流总节点) are
+		-- not real imported nodes; keep them out of the dropdown
+		if s.protocol ~= "_shunt" and s.protocol ~= "_balancing" then
+			nodes[#nodes + 1] = { id = s[".name"], remarks = s.remarks or s[".name"] }
+		end
 	end)
 	local by_iface = {}
 	uci:foreach("wireless", "wifi-iface", function(s)
