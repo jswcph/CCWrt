@@ -1,5 +1,15 @@
 <%+header%>
 <h2>TK 节点绑定</h2>
+<p>WiFi 链路手动生成：点下面按钮生成 5 套或 10 套，生成后立即生效
+（256MB 机型建议 5 套，512MB 机型建议 10 套；本机型默认 <%=count%> 套）。
+生成会重新加载无线和网络，连接可能短暂断开，断开后刷新本页查看。</p>
+<form method="post" action="<%=luci.dispatcher.build_url('admin/services/tkbind')%>">
+	<input type="hidden" name="token" value="<%=token%>" />
+	<input class="cbi-button cbi-button-apply" type="submit" name="gen5" value="一键生成 5 套 WiFi 链路"
+		onclick="return confirm('生成 5 套（TK01~TK05）？已有 10 套时 TK06~TK10 将被停用，配置和节点绑定保留，之后生成 10 套可恢复。无线和网络会重新加载，连接可能短暂断开。')" />
+	<input class="cbi-button cbi-button-apply" type="submit" name="gen10" value="一键生成 10 套 WiFi 链路"
+		onclick="return confirm('生成 10 套（TK01~TK10）？无线和网络会重新加载，连接可能短暂断开。')" />
+</form>
 <p>先在 PassWall 里导入节点（手动单条或订阅都可以）。
 「按顺序绑定节点」按导入顺序填进 TK 的空位，已绑定的不会被冲掉；
 也可以在下面对照表里逐行下拉手动选节点，选完点「保存手动选择」。
