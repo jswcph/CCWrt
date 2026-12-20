@@ -34,3 +34,5 @@ cmcc_rax3000m-nand、cmcc_rax3000m-emmc、cmcc_rax3000me-nand、
 cmcc_xr30-nand、cmcc_xr30-emmc、cudy_tr3000-mod、netcore_n60-pro、
 ruijie_ew-6000gx-pro、ruijie_rg-x60-107m、ruijie_rg-x60-pro、
 xiaomi_redmi-router-ax6000
+
+清除所有 WiFi 链路：LuCI 同页面顶部点「清除所有 WiFi 链路」（有确认框），或终端 `tk-setup --clear` 后 reload 服务——TK 的 SSID、接口、DHCP、访问控制规则全部删除，恢复到未生成状态；默认 SSID 和已导入节点保留。区别于「取消全部绑定」（只清节点、规则保留禁用）和生成 5 套缩减（TK06~TK10 停用保留）。
