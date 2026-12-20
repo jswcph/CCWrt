@@ -84,14 +84,26 @@ end
 -- explicit count, then reload services so the SSIDs/interfaces/
 -- DHCP/firewall/ACL take effect immediately.
 -- Shrinking disables slots 6-10 without deleting config/bindings.
-local function generate(n)
-	return run("/usr/bin/tk-setup " .. n .. " && { "
+local function reload_all()
+	return run("{ "
 		.. "/etc/init.d/network reload >/dev/null 2>&1 || /etc/init.d/network restart >/dev/null 2>&1; "
 		.. "wifi reload >/dev/null 2>&1 || wifi up >/dev/null 2>&1; "
 		.. "/etc/init.d/dnsmasq restart >/dev/null 2>&1; "
 		.. "/etc/init.d/firewall reload >/dev/null 2>&1; "
 		.. "/etc/init.d/passwall restart >/dev/null 2>&1; "
 		.. "echo '已重新加载网络/无线/DHCP/防火墙/PassWall，即时生效。'; }")
+end
+
+local function generate(n)
+	local out = run("/usr/bin/tk-setup " .. n)
+	return out .. reload_all()
+end
+
+-- Clear all TK links entirely (SSID/interface/DHCP/ACL deleted,
+-- default SSID and imported nodes kept), then reload.
+local function clear_links()
+	local out = run("/usr/bin/tk-setup --clear")
+	return out .. reload_all()
 end
 
 function action_index()
@@ -102,6 +114,8 @@ function action_index()
 		result = generate(5)
 	elseif http.formvalue("gen10") then
 		result = generate(10)
+	elseif http.formvalue("clearlinks") then
+		result = clear_links()
 	elseif http.formvalue("bind") then
 		result = run("/usr/bin/tk-bind")
 	elseif http.formvalue("unbind") then
