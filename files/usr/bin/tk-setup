@@ -1,5 +1,5 @@
 #!/bin/sh
-# tk-setup [5|10] - create TK SSIDs, wifi interfaces, DHCP pools, lan
+# tk-setup [5|10|--clear] - create TK SSIDs, wifi interfaces, DHCP pools, lan
 # firewall membership and PassWall ACL placeholders.
 # No argument: count from /etc/tk-count (injected at build time as
 # the model default, 5 = 256MB models, 10 = 512MB models).
@@ -17,16 +17,51 @@
 
 set -e
 
+# --- clear: delete all TK links, back to ungenerated state --------------
+# Removes TK SSIDs/interfaces/DHCP/ACL rules entirely (unlike unbind,
+# which only clears nodes, and shrink, which disables but keeps).
+# Default SSIDs and imported PassWall nodes are kept. /etc/tk-count is
+# kept: it is the model default / last choice the LuCI page shows.
+if [ "$1" = "--clear" ]; then
+	[ $# -eq 1 ] || { echo "用法: tk-setup --clear" >&2; exit 2; }
+	i=1
+	while [ $i -le 10 ]; do
+		wsec=$(printf 'tk%02d' "$i")
+		# interface actually referenced (user may have renamed it)
+		iface=$(uci -q get "wireless.$wsec.network" 2>/dev/null || true)
+		[ -n "$iface" ] || iface=$(uci -q get "passwall.tk_acl_$i.interface" 2>/dev/null || true)
+		[ -n "$iface" ] || iface="wifi$i"
+		case "$iface" in lan|wan|wan6|loopback) iface="wifi$i" ;; esac
+		uci -q delete "wireless.$wsec" 2>/dev/null || true
+		uci -q delete "network.$iface" 2>/dev/null || true
+		uci -q delete "dhcp.$iface" 2>/dev/null || true
+		uci -q delete "passwall.tk_acl_$i" 2>/dev/null || true
+		for z in $(uci -q show firewall | sed -n "s/^firewall\.\([^.=]*\)=zone$/\1/p"); do
+			uci -q del_list "firewall.$z.network=$iface" 2>/dev/null || true
+			uci -q del_list "firewall.$z.network=wifi$i" 2>/dev/null || true
+		done
+		i=$((i + 1))
+	done
+	uci commit wireless
+	uci commit network
+	uci commit dhcp
+	uci commit firewall
+	uci commit passwall
+	echo "已清除全部 TK WiFi 链路（SSID/接口/DHCP/ACL 规则已删除，默认 SSID 和已导入节点保留）。"
+	echo "重新加载网络/无线后生效（LuCI 按钮会自动重新加载）。"
+	exit 0
+fi
+
 MANUAL=0
 case "${1:-}" in
 	5|10)
-		[ $# -eq 1 ] || { echo "用法: tk-setup [5|10]" >&2; exit 2; }
+		[ $# -eq 1 ] || { echo "用法: tk-setup [5|10|--clear]" >&2; exit 2; }
 		TK_COUNT="$1"; MANUAL=1 ;;
 	"")
 		TK_COUNT=$(cat /etc/tk-count 2>/dev/null || true)
 		case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac ;;
 	*)
-		echo "用法: tk-setup [5|10]" >&2; exit 2 ;;
+		echo "用法: tk-setup [5|10|--clear]" >&2; exit 2 ;;
 esac
 if [ "$TK_COUNT" = 5 ]; then TK_2G=2; else TK_2G=5; fi
 
