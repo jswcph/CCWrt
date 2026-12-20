@@ -9,6 +9,8 @@
 		onclick="return confirm('生成 5 套（TK01~TK05）？已有 10 套时 TK06~TK10 将被停用，配置和节点绑定保留，之后生成 10 套可恢复。无线和网络会重新加载，连接可能短暂断开。')" />
 	<input class="cbi-button cbi-button-apply" type="submit" name="gen10" value="一键生成 10 套 WiFi 链路"
 		onclick="return confirm('生成 10 套（TK01~TK10）？无线和网络会重新加载，连接可能短暂断开。')" />
+	<input class="cbi-button cbi-button-reset" type="submit" name="clearlinks" value="清除所有 WiFi 链路"
+		onclick="return confirm('确定清除所有 TK WiFi 链路？TK 的 SSID、接口、DHCP 和访问控制规则将全部删除，节点绑定一并消失，恢复到未生成状态。默认 SSID 和已导入节点保留。无线和网络会重新加载，连接可能短暂断开。')" />
 </form>
 <p>先在 PassWall 里导入节点（手动单条或订阅都可以）。
 「按顺序绑定节点」按导入顺序填进 TK 的空位，已绑定的不会被冲掉；
