@@ -1,0 +1,307 @@
+#!/bin/sh
+# tk-bind - bind PassWall nodes, in import order, into TK ACL slots (5 or 10 per /etc/tk-count).
+# Usage: tk-bind [--status] [--dry-run] [--unbind]
+#        tk-bind --set <1-5/10> <nodeID|none>   (manual per-TK choice)
+#        tk-bind --set-all <idx>:<nodeID|none> [...]  (LuCI save, one restart)
+# Already-bound slots are never touched. Empty slots are filled with the
+# first not-yet-bound nodes (manual imports and subscription nodes alike).
+# --unbind clears all TK ACL node bindings and disables the rules,
+# keeping the rules themselves and all wifi/interface config.
+
+# TK count injected at build time (5 = 256MB models, 10 = 512MB models)
+TK_COUNT=$(cat /etc/tk-count 2>/dev/null || true)
+case "$TK_COUNT" in 5|10) ;; *) TK_COUNT=10 ;; esac
+DRY=0
+STATUS=0
+UNBIND=0
+SET_PAIRS=""
+case "$1" in
+	--dry-run) DRY=1 ;;
+	--status) STATUS=1 ;;
+	--unbind) UNBIND=1 ;;
+	--set)
+		[ $# -eq 3 ] || { echo "用法: tk-bind --set <1-5/10> <节点ID|none>" >&2; exit 2; }
+		SET_PAIRS="$2:$3" ;;
+	--set-all)
+		shift
+		[ $# -ge 1 ] || { echo "用法: tk-bind --set-all <序号>:<节点ID|none> [...]" >&2; exit 2; }
+		SET_PAIRS="$*" ;;
+	"") ;;
+	*) echo "用法: tk-bind [--status|--dry-run|--unbind|--set <1-10> <节点ID|none>]" >&2; exit 2 ;;
+esac
+
+[ -f /etc/config/passwall ] || { echo "错误: 未找到 /etc/config/passwall，PassWall 未安装。" >&2; exit 1; }
+
+# Shunt / balancing entries are meta nodes, not real imported nodes:
+# PassWall marks them protocol=_shunt / _balancing (the default
+# "分流总节点" myshunt included). Never offer them for TK binding.
+is_meta_node() {
+	case "$(uci -q get "passwall.$1.protocol" 2>/dev/null)" in
+		_shunt|_balancing) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
+# All real node section ids, in UCI (import) order, meta nodes excluded.
+node_ids() {
+	for id in $(uci -q show passwall 2>/dev/null | sed -n "s/^passwall\.\([^.=]*\)=nodes$/\1/p"); do
+		is_meta_node "$id" || echo "$id"
+	done
+}
+
+# Normalize one TK ACL: proxy mode on, per-ACL node visible, and the
+# "Global Proxy" preset (proxy_mode_preset=global), expanded exactly
+# as PassWall's acl_config.lua writes it.
+normalize_acl() {
+	sec=$(acl_section "$1")
+	uci set "passwall.$sec.mode=1"
+	uci set "passwall.$sec.use_global_config=0"
+	uci set "passwall.$sec.proxy_mode_preset=global"
+	uci set "passwall.$sec.tcp_proxy_mode=proxy"
+	uci set "passwall.$sec.udp_proxy_mode=proxy"
+	uci set "passwall.$sec.chn_list=0"
+	uci set "passwall.$sec.use_gfw_list=0"
+	uci -q delete "passwall.$sec.use_direct_list" 2>/dev/null
+	uci -q delete "passwall.$sec.use_proxy_list" 2>/dev/null
+	uci -q delete "passwall.$sec.use_block_list" 2>/dev/null
+}
+
+node_remarks() {
+	r=$(uci -q get "passwall.$1.remarks" 2>/dev/null)
+	[ -n "$r" ] && echo "$r" || echo "$1"
+}
+
+acl_section() { echo "tk_acl_$1"; }
+
+bound_node() { uci -q get "passwall.$(acl_section "$1").node" 2>/dev/null; }
+
+# Actual SSID / interface / subnet of slot $1, read live from config.
+# Renaming the SSID or interface, or changing the interface IP, in LuCI
+# therefore shows up here immediately; binding is by ACL slot number
+# (tk_acl_$1) internally and is unaffected by renames.
+# Interface: wireless tk0x.network, else the ACL rule's interface field.
+slot_iface() {
+	wsec=$(printf 'tk%02d' "$1")
+	n=$(uci -q get "wireless.$wsec.network" 2>/dev/null)
+	[ -n "$n" ] && { echo "$n"; return; }
+	n=$(uci -q get "passwall.$(acl_section "$1").interface" 2>/dev/null)
+	[ -n "$n" ] && { echo "$n"; return; }
+	echo "wifi$1"
+}
+
+# SSID: wireless tk0x.ssid, else the wifi-iface bound to the slot's
+# interface, else the TK0x label.
+slot_ssid() {
+	wsec=$(printf 'tk%02d' "$1")
+	s=$(uci -q get "wireless.$wsec.ssid" 2>/dev/null)
+	[ -n "$s" ] && { echo "$s"; return; }
+	iface=$(slot_iface "$1")
+	for sec in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
+		if [ "$(uci -q get "wireless.$sec.network" 2>/dev/null)" = "$iface" ]; then
+			s=$(uci -q get "wireless.$sec.ssid" 2>/dev/null)
+			[ -n "$s" ] && { echo "$s"; return; }
+		fi
+	done
+	printf 'TK%02d\n' "$1"
+}
+
+# Subnet: derived from the interface's actual ipaddr/netmask, else the
+# ACL rule's sources, else the 192.168.(10+$1).0/24 default.
+slot_subnet() {
+	iface=$(slot_iface "$1")
+	ip=$(uci -q get "network.$iface.ipaddr" 2>/dev/null)
+	case "$ip" in
+		*.*.*.*)
+			nm=$(uci -q get "network.$iface.netmask" 2>/dev/null)
+			[ -n "$nm" ] || nm="255.255.255.0"
+			old_ifs="$IFS"; IFS=.
+			set -- $ip; ip1=$1; ip2=$2; ip3=$3; ip4=$4
+			set -- $nm; nm1=$1; nm2=$2; nm3=$3; nm4=$4
+			IFS="$old_ifs"
+			prefix=0
+			for o in $nm1 $nm2 $nm3 $nm4; do
+				while [ "$o" -gt 0 ]; do
+					prefix=$((prefix + o % 2)); o=$((o / 2))
+				done
+			done
+			echo "$((ip1 & nm1)).$((ip2 & nm2)).$((ip3 & nm3)).$((ip4 & nm4))/$prefix"
+			return ;;
+	esac
+	src=$(uci -q get "passwall.$(acl_section "$1").sources" 2>/dev/null)
+	[ -n "$src" ] && { echo "${src%% *}"; return; }
+	echo "192.168.$((10 + $1)).0/24"
+}
+
+print_table() {
+	printf '%-16s %-10s %-18s %s\n' "SSID" "接口" "网段" "绑定节点"
+	i=1
+	while [ $i -le $TK_COUNT ]; do
+		n=$(bound_node $i)
+		if [ -n "$n" ]; then
+			label="$(node_remarks "$n") ($n)"
+		else
+			label="(未绑定)"
+		fi
+		printf '%-16s %-10s %-18s %s\n' "$(slot_ssid "$i")" "$(slot_iface "$i")" "$(slot_subnet "$i")" "$label"
+		i=$((i + 1))
+	done
+}
+
+if [ $STATUS -eq 1 ]; then
+	print_table
+	exit 0
+fi
+
+# Verify the TK ACL placeholders exist (created by tk-setup / 一键生成).
+i=1
+while [ $i -le $TK_COUNT ]; do
+	if [ "$(uci -q get "passwall.$(acl_section $i)" 2>/dev/null)" != "acl_rule" ]; then
+		echo "错误: passwall.$(acl_section $i) 不存在，请先在 LuCI「TK 节点绑定」点一键生成，或运行 tk-setup $TK_COUNT。" >&2
+		exit 1
+	fi
+	i=$((i + 1))
+done
+
+if [ -n "$SET_PAIRS" ]; then
+	# Validate everything first so a bad pair changes nothing.
+	for pair in $SET_PAIRS; do
+		idx="${pair%%:*}"; node="${pair#*:}"
+		case "$idx" in ''|*[!0-9]*) echo "错误: 序号无效: $idx" >&2; exit 2 ;; esac
+		[ "$idx" -ge 1 ] && [ "$idx" -le $TK_COUNT ] || { echo "错误: 序号须为 1-$TK_COUNT: $idx" >&2; exit 2; }
+		if [ "$node" != "none" ] && [ -n "$node" ]; then
+			[ "$(uci -q get "passwall.$node" 2>/dev/null)" = "nodes" ] || {
+				echo "错误: 节点不存在: $node" >&2; exit 2; }
+			if is_meta_node "$node"; then
+				echo "错误: $node 是分流/负载均衡节点，不能绑 TK: $node" >&2; exit 2
+			fi
+		fi
+	done
+	for pair in $SET_PAIRS; do
+		idx="${pair%%:*}"; node="${pair#*:}"
+		if [ "$node" = "none" ] || [ -z "$node" ]; then
+			uci -q delete "passwall.$(acl_section "$idx").node"
+			uci set "passwall.$(acl_section "$idx").enabled=0"
+			printf '%s <- (未绑定)\n' "$(slot_ssid "$idx")"
+		else
+			uci set "passwall.$(acl_section "$idx").node=$node"
+			uci set "passwall.$(acl_section "$idx").enabled=1"
+			normalize_acl "$idx"
+			printf '%s <- %s (%s)\n' "$(slot_ssid "$idx")" "$(node_remarks "$node")" "$node"
+		fi
+	done
+	uci set "passwall.@global[0].acl_enable=1"
+	uci commit passwall
+	echo "已保存，正在重启 PassWall..."
+	if [ -x /etc/init.d/passwall ]; then
+		/etc/init.d/passwall restart >/dev/null 2>&1
+		echo "PassWall 已重启。"
+	else
+		echo "警告: 未找到 /etc/init.d/passwall，请手动重启 PassWall。" >&2
+	fi
+	print_table
+	exit 0
+fi
+
+if [ $UNBIND -eq 1 ]; then
+	i=1
+	while [ $i -le $TK_COUNT ]; do
+		uci -q delete "passwall.$(acl_section $i).node"
+		uci set "passwall.$(acl_section $i).enabled=0"
+		normalize_acl $i
+		i=$((i + 1))
+	done
+	uci commit passwall
+	echo "已取消全部绑定（$TK_COUNT 条 ACL 规则保留并禁用，WiFi/接口配置不变），正在重启 PassWall..."
+	if [ -x /etc/init.d/passwall ]; then
+		/etc/init.d/passwall restart >/dev/null 2>&1
+		echo "PassWall 已重启。"
+	else
+		echo "警告: 未找到 /etc/init.d/passwall，请手动重启 PassWall。" >&2
+	fi
+	print_table
+	exit 0
+fi
+
+# Collect already-bound node ids so they are not reused.
+bound_list=" "
+i=1
+while [ $i -le $TK_COUNT ]; do
+	n=$(bound_node $i)
+	[ -n "$n" ] && bound_list="$bound_list$n "
+	i=$((i + 1))
+done
+
+# Candidate nodes: import order, excluding already bound ones.
+candidates=""
+for id in $(node_ids); do
+	case "$bound_list" in
+		*" $id "*) ;;
+		*) candidates="$candidates $id" ;;
+	esac
+done
+
+# Normalize all TK ACLs (also repairs installs preset with
+# use_global_config=1, which hides the node field in LuCI and
+# shows mode as no-proxy): proxy mode on, per-ACL node visible, Global Proxy preset.
+if [ $DRY -eq 0 ]; then
+	i=1
+	while [ $i -le $TK_COUNT ]; do
+		normalize_acl $i
+		i=$((i + 1))
+	done
+	# ACL rules run without the PassWall main switch; global enabled
+	# is left untouched, only the ACL master switch is turned on.
+	uci set "passwall.@global[0].acl_enable=1"
+fi
+
+changed=0
+i=1
+while [ $i -le $TK_COUNT ]; do
+	if [ -z "$(bound_node $i)" ]; then
+		# take first candidate
+		set -- $candidates
+		if [ $# -gt 0 ]; then
+			node="$1"; shift; candidates=" $*"
+			printf '%s <- %s (%s)\n' "$(slot_ssid "$i")" "$(node_remarks "$node")" "$node"
+			if [ $DRY -eq 0 ]; then
+				uci set "passwall.$(acl_section $i).node=$node"
+				uci set "passwall.$(acl_section $i).enabled=1"
+				normalize_acl $i
+			fi
+			changed=$((changed + 1))
+		fi
+	fi
+	i=$((i + 1))
+done
+
+if [ $changed -eq 0 ]; then
+	if [ $DRY -eq 0 ]; then
+		uci commit passwall
+		echo "没有可绑定的空位或新节点；已校正 $TK_COUNT 条 ACL 为全局代理（proxy_mode_preset=global、acl_enable=1），正在重启 PassWall..."
+		if [ -x /etc/init.d/passwall ]; then
+			/etc/init.d/passwall restart >/dev/null 2>&1
+			echo "PassWall 已重启。"
+		fi
+	else
+		echo "没有可绑定的空位或新节点，未做任何修改。"
+	fi
+	print_table
+	exit 0
+fi
+
+if [ $DRY -eq 1 ]; then
+	echo "(dry-run，未写入)"
+	exit 0
+fi
+
+# Ensure the ACL master switch is on, else bound rules are ignored.
+uci set "passwall.@global[0].acl_enable=1"
+uci commit passwall
+echo "已绑定 $changed 条，正在重启 PassWall..."
+if [ -x /etc/init.d/passwall ]; then
+	/etc/init.d/passwall restart >/dev/null 2>&1
+	echo "PassWall 已重启。"
+else
+	echo "警告: 未找到 /etc/init.d/passwall，请手动重启 PassWall。" >&2
+fi
+print_table
