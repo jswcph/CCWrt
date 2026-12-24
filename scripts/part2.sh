@@ -106,6 +106,35 @@ if [ -d "${BASE_DIR}/files" ]; then
   # 否则 frpc-gate 等永不运行（2026-12-11 实测：Permission denied）
   chmod +x "${SRC_DIR}/files/etc/init.d/"* 2>/dev/null || true
   chmod +x "${SRC_DIR}/files/etc/uci-defaults/"* 2>/dev/null || true
+  # TK 手动生成：device config 标记 # @tk5 / # @tk10 决定默认 TK
+  # 数量（BE12 为 @tk10），注入 /etc/tk-count 作 LuCI 页面默认
+  # 提示；开机不自动生成，用户进 TK 菜单点一键生成。标记缺失
+  # 或非法直接停构建。TK01-TK05 为 5G，TK06-TK10 为 2.4G。
+  TK_COUNT=""
+  if grep -qx '# @tk5' "${DEVICE_CONFIG}"; then TK_COUNT=5; fi
+  if grep -qx '# @tk10' "${DEVICE_CONFIG}"; then
+    if [ -n "${TK_COUNT}" ]; then
+      echo "ERROR: ${DEVICE} 同时标记了 # @tk5 和 # @tk10"
+      exit 1
+    fi
+    TK_COUNT=10
+  fi
+  case "${TK_COUNT}" in
+    5|10) ;;
+    *) echo "ERROR: ${DEVICE} 缺少 # @tk5 / # @tk10 标记（TK 分支每台必须标）"; exit 1 ;;
+  esac
+  for tkf in usr/bin/tk-setup usr/bin/tk-bind \
+      usr/lib/lua/luci/controller/tkbind.lua \
+      usr/lib/lua/luci/view/tkbind.htm; do
+    if [ ! -f "${SRC_DIR}/files/${tkf}" ]; then
+      echo "ERROR: TK 文件缺失 files/${tkf}"
+      exit 1
+    fi
+  done
+  echo "${TK_COUNT}" > "${SRC_DIR}/files/etc/tk-count"
+  # 网页上传丢执行位：tk 脚本必须 +x
+  chmod +x "${SRC_DIR}/files/usr/bin/tk-setup" "${SRC_DIR}/files/usr/bin/tk-bind"
+  echo ">>> TK 手动生成已注入: ${DEVICE} 默认 TK 数量 ${TK_COUNT}"
   echo ">>> 自定义 files 已复制到源码"
 else
   echo "ERROR: 找不到自定义 files 目录 ${BASE_DIR}/files"
@@ -171,7 +200,7 @@ fi
 # 保留配置升级时同名新脚本被遮蔽永不执行，日期就丢了
 #（2026-12-16 XR30 保留配置升级实测）。
 # 改法：构建时直接改 base-files 的 openwrt_release 模板，
-# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-Master-Bin-<构建日期 YYMMDD>；
+# 把 ID / REVISION / DESCRIPTION 写死成 CCWrt-Master-TK-Bin-<构建日期 YYMMDD>；
 # RELEASE(%V) / TARGET(%S) / ARCH(%A) / TAINTS(%t) 占位符原样保留，
 # 仍由构建系统按机型填（include/version.mk 的 VERSION_SED_SCRIPT）。
 # /etc/openwrt_release 不在 conffiles / keep.d 里，保留配置与
@@ -182,7 +211,7 @@ case "${BUILD_YYMMDD}" in
   [0-9][0-9][0-9][0-9][0-9][0-9]) ;;
   *) echo "ERROR: 构建日期异常: ${BUILD_YYMMDD}"; exit 1 ;;
 esac
-VERSION_NAME="CCWrt-Master-Bin-${BUILD_YYMMDD}"
+VERSION_NAME="CCWrt-Master-TK-Bin-${BUILD_YYMMDD}"
 RELEASE_TEMPLATE="${SRC_DIR}/package/base-files/files/etc/openwrt_release"
 if [ ! -f "${RELEASE_TEMPLATE}" ]; then
   echo "ERROR: 找不到 ${RELEASE_TEMPLATE}，上游 base-files 结构可能变了"
@@ -463,11 +492,11 @@ fi
 echo ">>> 内核 6.18 已确认"
 
 # 品牌名：base.config 的 CONFIG_VERSION_DIST 必须真的生效
-if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Master-Bin"' "${FINAL_CONFIG}"; then
-  echo "ERROR: 固件版本名不是 CCWrt-Master-Bin（CONFIG_VERSION_DIST 未生效）"
+if ! grep -qx 'CONFIG_VERSION_DIST="CCWrt-Master-TK-Bin"' "${FINAL_CONFIG}"; then
+  echo "ERROR: 固件版本名不是 CCWrt-Master-TK-Bin（CONFIG_VERSION_DIST 未生效）"
   exit 1
 fi
-echo ">>> 固件版本名 CCWrt-Master-Bin 已确认"
+echo ">>> 固件版本名 CCWrt-Master-TK-Bin 已确认"
 
 
 # ZRAM：zram-swap 的内核模块必须在（256MB 机型的内存兜底）
