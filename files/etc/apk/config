@@ -1,4 +1,4 @@
-# CCWrt-Master-Bin 预置：apk 默认允许安装无签名/第三方签名的 .apk 包。
+# CCWrt-Master-TK-Bin 预置：apk 默认允许安装无签名/第三方签名的 .apk 包。
 # apk-tools v3 原生机制：启动时读本文件作为默认全局选项
 # （一行一个长选项名，不带 -- 前缀），命令行与 LuCI 软件包页
 # 上传安装都生效，不再报 UNTRUSTED signature。
