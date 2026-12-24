@@ -4,50 +4,20 @@ on:
   workflow_dispatch:
     inputs:
       device:
-        description: '选择要编译的设备（all = 全部机型，含 Airoha 光猫）'
+        description: '选择要编译的设备（all = Tenda BE12 Pro 单机型）'
         required: true
         default: 'all'
         type: choice
         options:
           - all
-          - abt_asr3000
-          - cmcc_rax3000m-emmc
-          - cmcc_rax3000m-nand
-          - cmcc_rax3000me-nand
-          - cmcc_xr30-emmc
-          - cmcc_xr30-nand
-          - cudy_tr3000-mod
-          - h3c_magic-nx30-pro
-          - jcg_q30-pro
-          - netcore_n60
-          - netcore_n60-pro
-          - nokia_ea0326gmp
-          - nokia_xg-040g-md-ubi
-          - nokia_xg-040g-mf-ubi
-          - fiberhome_hg5382a
-          - nokia_xg-040g-tf-ubi
-          - fiberhome_hg5585f-ct
-          - fiberhome_hg5585f-cu
-          - h3c_hm2004-du
-          - znxt_zn515xg-d
-          - znxt_zn504xg-d
-          - qihoo_360t7
-          - ruijie_ew-6000gx-pro
-          - ruijie_rg-x30e
-          - ruijie_rg-x30e-pro
-          - ruijie_rg-x60-107m
-          - ruijie_rg-x60-pro
           - tenda_be12-pro
-          - xiaomi_mi-router-ax3000t
-          - xiaomi_mi-router-wr30u
-          - xiaomi_redmi-router-ax6000
       lede_commit:
         description: 'LEDE source commit (empty = latest master; fill a hash to pin)'
         required: false
         default: ''
 
 concurrency:
-  group: build-ccwrt-new-${{ inputs.device }}-${{ github.run_id }}
+  group: build-ccwrt-master-tk-bin-${{ inputs.device }}-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -69,7 +39,7 @@ jobs:
         run: |
           INPUT_DEVICE="${{ github.event.inputs.device }}"
           if [ -z "$INPUT_DEVICE" ] || [ "$INPUT_DEVICE" = "all" ]; then
-            echo 'matrix={"device":["abt_asr3000","cmcc_rax3000m-emmc","cmcc_rax3000m-nand","cmcc_rax3000me-nand","cmcc_xr30-emmc","cmcc_xr30-nand","cudy_tr3000-mod","h3c_magic-nx30-pro","jcg_q30-pro","netcore_n60","netcore_n60-pro","nokia_ea0326gmp","nokia_xg-040g-md-ubi","nokia_xg-040g-mf-ubi","fiberhome_hg5382a","nokia_xg-040g-tf-ubi","fiberhome_hg5585f-ct","fiberhome_hg5585f-cu","h3c_hm2004-du","znxt_zn515xg-d","znxt_zn504xg-d","qihoo_360t7","ruijie_ew-6000gx-pro","ruijie_rg-x30e","ruijie_rg-x30e-pro","ruijie_rg-x60-107m","ruijie_rg-x60-pro","tenda_be12-pro","xiaomi_mi-router-ax3000t","xiaomi_mi-router-wr30u","xiaomi_redmi-router-ax6000"]}' >> "$GITHUB_OUTPUT"
+            echo 'matrix={"device":["tenda_be12-pro"]}' >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"device\":[\"$INPUT_DEVICE\"]}" >> "$GITHUB_OUTPUT"
           fi
@@ -198,21 +168,21 @@ jobs:
           RUN_SUFFIX="${DATE}-${GITHUB_RUN_NUMBER}"
           OUT="/workdir/artifacts"
           mkdir -p "$OUT"
-          # 产物认 sysupgrade.bin 与 sysupgrade.itb: Airoha 光猫九台只产 sysupgrade.itb
+          # BE12 产物 sysupgrade.bin（保留 itb 匹配兜底）
           find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \) -exec ls -lh {} \;
           FOUND=0
           while IFS= read -r f; do
             FOUND=1
-            cp -a "$f" "$OUT/CCWrt-Master-Bin-${STAMP}-${DEVICE}.${f##*.}"
+            cp -a "$f" "$OUT/CCWrt-Master-TK-Bin-${STAMP}-${DEVICE}.${f##*.}"
           done < <(find bin/targets -type f \( -name '*sysupgrade*.bin' -o -name '*sysupgrade*.itb' \))
           test "$FOUND" = "1"
           ls -lh "$OUT"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-master-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-master-tk-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CCWrt-Master-Bin-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Master-TK-Bin-${{ env.DEVICE }}-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           path: /workdir/artifacts/*
           if-no-files-found: error
           retention-days: 30
@@ -229,7 +199,7 @@ jobs:
       - name: Download all firmware artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: CCWrt-Master-Bin-*-${{ github.run_number }}
+          pattern: CCWrt-Master-TK-Bin-*-${{ github.run_number }}
           path: artifacts
           merge-multiple: true
 
@@ -251,22 +221,23 @@ jobs:
           if [ "$COUNT" != "$EXPECTED" ]; then
             echo "::warning::固件数量不完整：期望 $EXPECTED 个，实际 $COUNT 个，缺失机型本次不发布，其余正常发布"
           fi
-          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f4)"
+          STAMP="$(basename "$(find artifacts -type f | head -n1)" | cut -d- -f5)"
           DATE="20${STAMP}"
           echo "date=$DATE" >> "$GITHUB_OUTPUT"
-          echo "tag=ccwrt-master-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ccwrt-master-tk-bin-${DATE}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: CCWrt-Master-Bin-${{ steps.meta.outputs.date }}-${{ github.run_number }}
+          name: CCWrt-Master-TK-Bin-${{ steps.meta.outputs.date }}-${{ github.run_number }}
           body: |
             - 内核：6.18
             - LuCI：openwrt-25.12
             - 插件：PassWall、OpenClash、SmartDNS、UU 加速器、frpc、网络唤醒、AirConnect、TurboACC、文件管理、定时重启、TTYD、Argon
             - LAN：192.168.6.1，登录密码 password
             - WiFi：OpenWrt_2.4G / OpenWrt_5G，密码 password
+            - TK：LuCI 服务 → TK 节点绑定，一键生成 10 套（TK01-TK05 为 5G，TK06-TK10 为 2.4G）
           files: artifacts/*
           fail_on_unmatched_files: true
         env:
