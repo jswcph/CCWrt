@@ -6,7 +6,7 @@ PRESET_MARK="/etc/config/.frp-gdq-preset-done-99-custom"
 [ -f "$PRESET_MARK" ] && exit 0
 # 首次开机自动执行一次：写入主机名/LAN地址/WiFi名称/默认密码/主题/语言
 # 主机名
-uci set system.@system[0].hostname='OpenWrt'
+uci set system.@system[0].hostname='TikTok-OpenWrt'
 # 缩小系统日志内存缓冲区（默认64，纯路由+科学上网场景32~48够用，省内存）
 uci set system.@system[0].log_size='32'
 # 时区/NTP 预置（原由 LEDE 99-default-settings 每次首启无条件写，
