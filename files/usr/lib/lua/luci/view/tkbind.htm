@@ -1,0 +1,54 @@
+<%+header%>
+<h2>TK 节点绑定</h2>
+<p>WiFi 链路手动生成：点下面按钮生成 5 套或 10 套，生成后立即生效
+（256MB 机型建议 5 套，512MB 机型建议 10 套；本机型默认 <%=count%> 套）。
+生成会重新加载无线和网络，连接可能短暂断开，断开后刷新本页查看。</p>
+<form method="post" action="<%=luci.dispatcher.build_url('admin/services/tkbind')%>">
+	<input type="hidden" name="token" value="<%=token%>" />
+	<input class="cbi-button cbi-button-apply" type="submit" name="gen5" value="一键生成 5 套 WiFi 链路"
+		onclick="return confirm('生成 5 套（TK01~TK05）？已有 10 套时 TK06~TK10 将被停用，配置和节点绑定保留，之后生成 10 套可恢复。无线和网络会重新加载，连接可能短暂断开。')" />
+	<input class="cbi-button cbi-button-apply" type="submit" name="gen10" value="一键生成 10 套 WiFi 链路"
+		onclick="return confirm('生成 10 套（TK01~TK10）？无线和网络会重新加载，连接可能短暂断开。')" />
+	<input class="cbi-button cbi-button-reset" type="submit" name="clearlinks" value="清除所有 WiFi 链路"
+		onclick="return confirm('确定清除所有 TK WiFi 链路？TK 的 SSID、接口、DHCP 和访问控制规则将全部删除，节点绑定一并消失，恢复到未生成状态。默认 SSID 和已导入节点保留。无线和网络会重新加载，连接可能短暂断开。')" />
+</form>
+<p>先在 PassWall 里导入节点（手动单条或订阅都可以）。
+「按顺序绑定节点」按导入顺序填进 TK 的空位，已绑定的不会被冲掉；
+也可以在下面对照表里逐行下拉手动选节点，选完点「保存手动选择」。
+连哪个 WiFi，就走哪个节点。SSID、接口名可以随便改，网段按接口实际 IP 显示，对照表刷新即跟随；绑定按序号对应、不受改名影响。</p>
+<form method="post" action="<%=luci.dispatcher.build_url('admin/services/tkbind')%>">
+	<input type="hidden" name="token" value="<%=token%>" />
+	<input class="cbi-button cbi-button-apply" type="submit" name="bind" value="按顺序绑定节点" />
+	<input class="cbi-button cbi-button-reset" type="submit" name="unbind" value="取消全部绑定"
+		onclick="return confirm('确定取消全部 TK 节点绑定？规则和 WiFi 配置保留，规则将被禁用。')" />
+</form>
+<% if result then %>
+<h3>操作结果</h3>
+<pre><%=pcdata(result)%></pre>
+<% end %>
+<h3>当前对照表（可手动选择）</h3>
+<form method="post" action="<%=luci.dispatcher.build_url('admin/services/tkbind')%>">
+	<input type="hidden" name="token" value="<%=token%>" />
+	<table class="table">
+		<tr class="tr table-titles">
+			<th class="th">SSID</th><th class="th">接口</th><th class="th">网段</th><th class="th">绑定节点</th>
+		</tr>
+		<% for i = 1, #ssids do %>
+		<tr class="tr">
+			<td class="td"><%=pcdata(ssids[i])%></td>
+			<td class="td"><%=pcdata(ifaces[i])%></td>
+			<td class="td"><%=pcdata(subnets[i])%></td>
+			<td class="td">
+				<select name="tk<%=i%>">
+					<option value="none"<% if bound[i] == "" then %> selected<% end %>>(未绑定)</option>
+					<% for _, n in ipairs(nodes) do %>
+					<option value="<%=pcdata(n.id)%>"<% if bound[i] == n.id then %> selected<% end %>><%=pcdata(n.remarks)%> (<%=pcdata(n.id)%>)</option>
+					<% end %>
+				</select>
+			</td>
+		</tr>
+		<% end %>
+	</table>
+	<input class="cbi-button cbi-button-apply" type="submit" name="save" value="保存手动选择" />
+</form>
+<%+footer%>
