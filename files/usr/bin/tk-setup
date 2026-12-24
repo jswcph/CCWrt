@@ -12,8 +12,8 @@
 # node bindings kept dormant, so generating 10 again restores them.
 # Idempotent: existing TK sections are refreshed, existing node bindings
 # are preserved, original SSIDs are kept untouched.
-# 10-count: TK01-TK05 on 2.4GHz, TK06-TK10 on 5GHz.
-# 5-count: TK01-TK02 on 2.4GHz, TK03-TK05 on 5GHz.
+# 10-count: TK01-TK05 on 5GHz, TK06-TK10 on 2.4GHz (5G first).
+# 5-count: TK01-TK03 on 5GHz, TK04-TK05 on 2.4GHz (5G first).
 
 set -e
 
@@ -63,7 +63,7 @@ case "${1:-}" in
 	*)
 		echo "用法: tk-setup [5|10|--clear]" >&2; exit 2 ;;
 esac
-if [ "$TK_COUNT" = 5 ]; then TK_2G=2; else TK_2G=5; fi
+if [ "$TK_COUNT" = 5 ]; then TK_5G=3; else TK_5G=5; fi
 
 # --- preflight: PassWall must be installed -------------------------------
 # ACL rules run without the PassWall main switch, so global enabled is
@@ -111,7 +111,7 @@ while [ $i -le $TK_COUNT ]; do
 	ssid=$(printf 'TK%02d' "$i")
 	iface="wifi$i"
 	subnet=$((10 + i))
-	if [ $i -le $TK_2G ]; then radio="$radio_2g"; else radio="$radio_5g"; fi
+	if [ $i -le $TK_5G ]; then radio="$radio_5g"; else radio="$radio_2g"; fi
 
 	# wireless: named wifi-iface section tk01..tk10
 	# Preserve a user-renamed SSID on rerun/reinstall; only a fresh
