@@ -106,6 +106,35 @@ for z in $(uci -q show firewall | sed -n "s/^firewall\.\([^.=]*\)=zone$/\1/p"); 
 done
 [ -n "$lan_zone" ] || { echo "错误: 未找到 lan 防火墙区域，已停止。" >&2; exit 1; }
 
+# --- base MAC for TK BSSIDs ---------------------------------------------
+# Explicit macaddr per TK SSID is required: on single-chip dual-band
+# parts (e.g. BE12 MT7992E) the driver auto-assigns BSSIDs by
+# incrementing the base MAC, and the 2.4GHz second BSS collided with
+# the 5GHz main SSID BSSID, failing hostapd init for the whole 2.4GHz
+# radio (TK06-TK10 all disabled, verified on BE12 2026-12-26).
+# Derive from br-lan MAC: first byte forced locally-administered
+# unicast ((b & 0xFE) | 0x02) so it can never equal a factory BSSID,
+# middle bytes kept, last byte offset by 0x10+i so the 10 sets are
+# mutually distinct and clear of the driver's small auto offsets.
+# No readable base MAC: fixed 02:54:4B:00:00:<i> fallback.
+base_mac=$(cat /sys/class/net/br-lan/address 2>/dev/null || true)
+case "$base_mac" in
+	[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]:[0-9a-fA-F][0-9a-fA-F]) ;;
+	*) base_mac="" ;;
+esac
+tk_mac() {
+	# $1 = set number 1..10
+	if [ -n "$base_mac" ]; then
+		_o1=$(printf '%d' "0x$(echo "$base_mac" | cut -d: -f1)")
+		_o6=$(printf '%d' "0x$(echo "$base_mac" | cut -d: -f6)")
+		printf '%02X:%s:%02X' $(( (_o1 & 254) | 2 )) \
+			"$(echo "$base_mac" | cut -d: -f2-5 | tr 'a-f' 'A-F')" \
+			$(( (_o6 + 16 + $1) & 255 ))
+	else
+		printf '02:54:4B:00:00:%02X' "$1"
+	fi
+}
+
 i=1
 while [ $i -le $TK_COUNT ]; do
 	ssid=$(printf 'TK%02d' "$i")
@@ -119,6 +148,9 @@ while [ $i -le $TK_COUNT ]; do
 	wsec=$(printf 'tk%02d' "$i")
 	old_ssid=$(uci -q get "wireless.$wsec.ssid" 2>/dev/null || true)
 	[ -n "$old_ssid" ] && ssid="$old_ssid"
+	# Preserve a user-set MAC; only a fresh section gets the derived
+	# one (see base MAC block above for why explicit MAC is required).
+	old_mac=$(uci -q get "wireless.$wsec.macaddr" 2>/dev/null || true)
 	uci set "wireless.$wsec=wifi-iface"
 	uci set "wireless.$wsec.device=$radio"
 	uci set "wireless.$wsec.network=$iface"
@@ -127,6 +159,7 @@ while [ $i -le $TK_COUNT ]; do
 	uci set "wireless.$wsec.encryption=psk2"
 	uci set "wireless.$wsec.key=password"
 	uci set "wireless.$wsec.disabled=0"
+	[ -n "$old_mac" ] || uci set "wireless.$wsec.macaddr=$(tk_mac "$i")"
 
 	# network: static gateway 192.168.(10+i).1
 	uci set "network.$iface=interface"
